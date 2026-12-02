@@ -11,6 +11,9 @@ import { request } from "./santa-api";
 export function Participant({ locale, circleId }: { locale: Locale; circleId: string }) {
   const t = messages[locale];
   const { view, loadError, refresh } = useCircleView("participant", circleId);
+  const { view: account, loadError: accountError } = useCircleView("listParticipantCircles");
+  const canLink = view && (accountError === "UNAUTHORIZED" ||
+    (account && !account.circles.some((circle) => circle.id === circleId)));
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<ErrorCode | null>(null);
@@ -42,7 +45,7 @@ export function Participant({ locale, circleId }: { locale: Locale; circleId: st
     <Frame locale={locale} path={`/participant/${encodeURIComponent(circleId)}`}>
       <div className="row-actions back-link">
         <Link className="secondary" href={`/${locale}/participant`}>{t.participantCircles}</Link>
-        {(view || loadError === "UNAUTHORIZED") &&
+        {canLink &&
           <Link className="secondary" href={`/${locale}?role=participant&link=1`}>{t.linkParticipation}</Link>}
       </div>
       <div className="page-heading">
