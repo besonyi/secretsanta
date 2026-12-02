@@ -155,6 +155,35 @@ test("organizer draws privately and a participant sees their result at 360 px", 
     }
 
     expect(await pages[0].evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+
+    const member = pages[0];
+    const username = `member-${randomUUID().slice(0, 12)}`;
+    const password = "test only participant password";
+    await member.goto("/en?role=participant");
+    await member.getByRole("button", { name: "Create account", exact: true }).click();
+    await member.getByLabel("Username").fill(username);
+    await member.getByLabel("Password", { exact: true }).fill(password);
+    await member.getByRole("button", { name: "Register", exact: true }).click();
+    await expect(member).toHaveURL(/\/en\/participant$/);
+    await expect(member.getByRole("link", { name: /Winter circle/ })).toBeVisible();
+    await member.getByRole("button", { name: "Log out" }).click();
+    await expect(member).toHaveURL(/\/en(?:\?role=participant)?$/);
+    expect((await member.request.get(endpoints.participant.path(circleId))).status()).toBe(401);
+
+    const newDevice = await browser.newContext({baseURL: origin});
+    try {
+      const signedIn = await newDevice.newPage();
+      await signedIn.goto("/en?role=participant");
+      await signedIn.getByLabel("Username").fill(username);
+      await signedIn.getByLabel("Password", { exact: true }).fill(password);
+      await signedIn.getByRole("button", { name: "Log in", exact: true }).click();
+      await signedIn.getByRole("link", { name: /Winter circle/ }).click();
+      await expect(signedIn.getByTestId("recipient-name")).toHaveText(participants[0].recipient);
+      await expect(signedIn.getByTestId("recipient-wish")).toHaveText(participants[0].recipientWish);
+      expect((await signedIn.request.get(endpoints.organizer.path(circleId))).status()).toBe(401);
+    } finally {
+      await newDevice.close();
+    }
   } finally {
     await Promise.all(contexts.map((context) => context.close()));
   }
