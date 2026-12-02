@@ -8,7 +8,7 @@ import { messages } from "@/i18n/messages";
 import { ErrorNotice, Frame } from "./frame";
 import { request } from "./santa-api";
 
-export function Home({ locale, role }: { locale: Locale; role: Role }) {
+export function Home({ locale, role, linkParticipation }: { locale: Locale; role: Role; linkParticipation: boolean }) {
   const router = useRouter();
   const t = messages[locale];
   const [error, setError] = useState<ErrorCode | null>(null);
@@ -18,12 +18,13 @@ export function Home({ locale, role }: { locale: Locale; role: Role }) {
   const participant = role === "participant";
 
   useEffect(() => {
+    if (linkParticipation) return;
     let current = true;
     void request(participant ? "listParticipantCircles" : "listCircles", undefined).then((result) => {
       if (current && result.ok) router.replace(circlesPath);
     });
     return () => { current = false; };
-  }, [circlesPath, participant, router]);
+  }, [circlesPath, linkParticipation, participant, router]);
 
   async function authenticate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -42,7 +43,7 @@ export function Home({ locale, role }: { locale: Locale; role: Role }) {
   }
 
   return (
-    <Frame locale={locale} path={participant ? "/?role=participant" : ""}>
+    <Frame locale={locale} path={participant ? `/?role=participant${linkParticipation ? "&link=1" : ""}` : ""}>
       <div className="home-grid">
         <section className="hero">
           <span className="hero-star" aria-hidden="true">✦</span>
@@ -57,6 +58,7 @@ export function Home({ locale, role }: { locale: Locale; role: Role }) {
             <Link className={participant ? "primary" : "secondary"} href={`/${locale}?role=participant`}
               aria-current={participant ? "page" : undefined}>{t.participantTitle}</Link>
           </div>
+          {linkParticipation && <p>{t.linkParticipationHint}</p>}
           <form key={String(registering)} className="form-stack" method="post" onSubmit={authenticate}>
             <label htmlFor="organizer-username">{t.username}</label>
             <input id="organizer-username" name="username" autoComplete="username" autoCapitalize="none"

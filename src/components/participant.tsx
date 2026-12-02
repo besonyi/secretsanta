@@ -43,7 +43,7 @@ export function Participant({ locale, circleId }: { locale: Locale; circleId: st
       <div className="row-actions back-link">
         <Link className="secondary" href={`/${locale}/participant`}>{t.participantCircles}</Link>
         {(view || loadError === "UNAUTHORIZED") &&
-          <Link className="secondary" href={`/${locale}?role=participant`}>{t.linkParticipation}</Link>}
+          <Link className="secondary" href={`/${locale}?role=participant&link=1`}>{t.linkParticipation}</Link>}
       </div>
       <div className="page-heading">
         <div>
