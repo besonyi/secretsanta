@@ -3,7 +3,7 @@ import { limits, organizerCredentials, type ApiResult, type ErrorCode } from "@/
 import { loginOrganizer, logoutOrganizer, registerOrganizer } from "./accounts";
 import {
   acceptInvitation, createCircle, drawCircle, getOrganizer, getParticipant,
-  issueInvitation, listCircles, revokeInvitation, updateExclusions, updateWish,
+  issueInvitation, listCircles, listParticipantCircles, revokeInvitation, updateExclusions, updateWish,
 } from "./circles";
 import { ApiError } from "./errors";
 import { rateLimit, requireOrigin, tokenPattern } from "./security";
@@ -16,7 +16,7 @@ const httpStatus: Record<ErrorCode, number> = {
   INVALID_INPUT: 400, FORBIDDEN: 403, UNAUTHORIZED: 401, NOT_FOUND: 404, INVALID_TOKEN: 404,
   EXPIRED_TOKEN: 410, TOKEN_USED: 409, RATE_LIMITED: 429, ALREADY_DRAWN: 409,
   PENDING_INVITATIONS: 409, TOO_FEW_PARTICIPANTS: 409, NO_MATCH: 409, INTERNAL_ERROR: 500,
-  PARTICIPANT_LIMIT: 409, INVALID_CREDENTIALS: 401, USERNAME_TAKEN: 409,
+  PARTICIPANT_LIMIT: 409, INVALID_CREDENTIALS: 401, USERNAME_TAKEN: 409, ACCOUNT_ALREADY_PARTICIPATES: 409,
 };
 
 async function reply<T>(action: () => Promise<{ data: T; cookie?: string }>) {
@@ -118,6 +118,10 @@ export function readCircles(request: Request) {
   return reply(async () => ({ data: await listCircles(request) }));
 }
 
+export function readParticipantCircles(request: Request) {
+  return reply(async () => ({ data: await listParticipantCircles(request) }));
+}
+
 export function postCircle(request: Request) {
   return reply(async () => {
     requireOrigin(request);
@@ -133,7 +137,7 @@ export function postAcceptance(request: Request) {
     await rateLimit(request, "accept");
     const input = await body(request, invite);
     if (!tokenPattern.test(input.token)) throw new ApiError("INVALID_TOKEN");
-    return acceptInvitation(input.token, input.name);
+    return acceptInvitation(request, input.token, input.name);
   });
 }
 

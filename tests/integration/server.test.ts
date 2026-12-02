@@ -14,6 +14,7 @@ import { POST as accept } from "@/app/api/invitations/accept/route";
 import { POST as login } from "@/app/api/organizer/login/route";
 import { POST as logout } from "@/app/api/organizer/logout/route";
 import { POST as register } from "@/app/api/organizer/register/route";
+import { GET as listParticipantCircles } from "@/app/api/participant/circles/route";
 import { database } from "@/server/db";
 import { hashToken, newToken, sessionCookieName } from "@/server/security";
 
@@ -41,6 +42,7 @@ const handlers: Record<Op, Handler> = {
   loginOrganizer: login,
   logoutOrganizer: logout,
   listCircles: list,
+  listParticipantCircles,
   createCircle: create,
   acceptInvitation: accept,
   organizer,
@@ -141,6 +143,41 @@ describe.skipIf(!testDatabaseUrl)("SantaCircle PostgreSQL API", () => {
       await database().$disconnect();
       vi.unstubAllEnvs();
     }
+  });
+
+  it("links guest and signed-in participation to accounts without exposing another participant's result", async () => {
+    const { id, cookie: organizerCookie } = await circle();
+    const legacyGuest = await joinCircle(id, organizerCookie, "Legacy Guest");
+    const first = await account(legacyGuest.cookie);
+    const second = await account(legacyGuest.cookie);
+    expectError((await run("listParticipantCircles", "", undefined)).result, "UNAUTHORIZED");
+    expect(data((await run("listParticipantCircles", "", undefined, { cookie: first.cookie })).result)).toEqual({
+      username: first.username, circles: [{ id, title: "Synthetic circle", status: "OPEN" }],
+    });
+    expect(data((await run("listParticipantCircles", "", undefined, { cookie: second.cookie })).result).circles).toEqual([]);
+    expectError((await run("participant", id, undefined, { cookie: legacyGuest.cookie })).result, "UNAUTHORIZED");
+    expectError((await run("participant", id, undefined, { cookie: organizerCookie })).result, "UNAUTHORIZED");
+    expectError((await run("organizer", id, undefined, { cookie: first.cookie })).result, "UNAUTHORIZED");
+
+    const token = await issueToken(id, organizerCookie, "Second Guest");
+    expectError((await run("acceptInvitation", "", { token, name: "Duplicate" }, { cookie: first.cookie })).result,
+      "ACCOUNT_ALREADY_PARTICIPATES");
+    const joined = await run("acceptInvitation", "", { token, name: "Second Guest" }, { cookie: second.cookie });
+    expect(data(joined.result)).toEqual({ circleId: id });
+    expect(joined.response.headers.get("set-cookie")).toBeNull();
+    expect(data((await run("draw", id, {}, { cookie: organizerCookie })).result)).toBeNull();
+
+    const { response } = await run("loginOrganizer", "", { username: first.username, password });
+    const freshCookie = cookieFrom(response);
+    expect(data((await run("participant", id, undefined, { cookie: freshCookie })).result).recipient?.name)
+      .toBe("Second Guest");
+    expect(data((await run("participant", id, undefined, { cookie: second.cookie })).result).recipient?.name)
+      .toBe("Legacy Guest");
+    expect(data((await run("listParticipantCircles", "", undefined, { cookie: freshCookie })).result).circles[0].status)
+      .toBe("DRAWN");
+
+    expect(data((await run("logoutOrganizer", "", {}, { cookie: freshCookie })).result)).toBeNull();
+    expectError((await run("participant", id, undefined, { cookie: freshCookie })).result, "UNAUTHORIZED");
   });
 
   it("answers health against the migrated database and rejects foreign or missing origins", async () => {

@@ -22,33 +22,57 @@ function accountCookieName() {
   return process.env.NODE_ENV === "production" ? "__Host-sc_account" : "sc_account";
 }
 
-async function claimLegacyCircles(tx: Prisma.TransactionClient, request: Request, organizerId: string) {
+async function claimLegacyAccess(tx: Prisma.TransactionClient, request: Request, accountId: string) {
   const legacyCookies = new Map<string, string>();
-  const prefix = sessionCookieName("organizer", "");
+  const prefixes = [sessionCookieName("organizer", ""), sessionCookieName("participant", "")];
   for (const entry of request.headers.get("cookie")?.split(";") ?? []) {
     const separator = entry.indexOf("=");
     if (separator < 0) continue;
     const name = entry.slice(0, separator).trimStart();
     const token = entry.slice(separator + 1);
-    if (name.startsWith(prefix) && tokenPattern.test(token)) legacyCookies.set(hashToken(token), name);
+    if (prefixes.some((prefix) => name.startsWith(prefix)) && tokenPattern.test(token)) {
+      legacyCookies.set(hashToken(token), name);
+    }
   }
   if (!legacyCookies.size) return;
 
   const accesses = await tx.access.findMany({
-    where: { tokenHash: { in: [...legacyCookies.keys()] }, role: "organizer", revokedAt: null, expiresAt: { gt: new Date() } },
-    select: { tokenHash: true, circleId: true },
+    where: { tokenHash: { in: [...legacyCookies.keys()] }, revokedAt: null, expiresAt: { gt: new Date() } },
+    select: { tokenHash: true, circleId: true, role: true, participantId: true },
+    orderBy: [{ circleId: "asc" }, { participantId: "asc" }],
   });
-  const circleIds = accesses
-    .filter(({ tokenHash, circleId }) => legacyCookies.get(tokenHash) === sessionCookieName("organizer", circleId))
-    .map(({ circleId }) => circleId);
-  if (circleIds.length) {
-    await tx.circle.updateMany({ where: { id: { in: circleIds }, organizerId: null }, data: { organizerId } });
+  const authorized = accesses.filter(({ tokenHash, circleId, role }) =>
+    legacyCookies.get(tokenHash) === sessionCookieName(role, circleId));
+  if (!authorized.length) return;
+
+  // Serialize ownership claims with invitation acceptance, in the same circle order.
+  const ids = [...new Set(authorized.map(({ circleId }) => circleId))];
+  await tx.$queryRaw`
+    SELECT "id" FROM "Circle"
+    WHERE "id" IN (${Prisma.join(ids.map((id) => Prisma.sql`${id}::uuid`))})
+    ORDER BY "id" FOR UPDATE
+  `;
+  const organizerCircles = authorized.filter(({ role }) => role === "organizer").map(({ circleId }) => circleId);
+  if (organizerCircles.length) {
+    await tx.circle.updateMany({
+      where: { id: { in: organizerCircles }, organizerId: null }, data: { organizerId: accountId },
+    });
+  }
+  for (const { circleId, participantId } of authorized) {
+    if (!participantId || await tx.participant.findUnique({
+      where: { circleId_accountId: { circleId, accountId } }, select: { id: true },
+    })) continue;
+
+    await tx.participant.updateMany({
+      where: { circleId, id: participantId, accountId: null, invitation: { status: "ACCEPTED" } },
+      data: { accountId },
+    });
   }
 }
 
 async function openAccountSession(tx: Prisma.TransactionClient, request: Request, organizerId: string) {
   const token = newToken();
-  await claimLegacyCircles(tx, request, organizerId);
+  await claimLegacyAccess(tx, request, organizerId);
   await tx.organizerSession.create({
     data: { tokenHash: hashToken(token), organizerId, expiresAt: new Date(Date.now() + accountSessionLifetime) },
   });
@@ -92,12 +116,17 @@ export async function logoutOrganizer(request: Request) {
 }
 
 export async function requireOrganizerAccount(tx: Prisma.TransactionClient, request: Request) {
+  const account = await findAccount(tx, request);
+  if (!account) throw new ApiError("UNAUTHORIZED");
+  return account;
+}
+
+export async function findAccount(tx: Prisma.TransactionClient, request: Request) {
   const token = sessionToken(request, accountCookieName());
-  if (!token) throw new ApiError("UNAUTHORIZED");
+  if (!token) return null;
   const session = await tx.organizerSession.findUnique({
     where: { tokenHash: hashToken(token), expiresAt: { gt: new Date() } },
     select: { organizer: { select: { id: true, username: true } } },
   });
-  if (!session) throw new ApiError("UNAUTHORIZED");
-  return session.organizer;
+  return session?.organizer ?? null;
 }

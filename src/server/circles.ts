@@ -2,7 +2,7 @@ import { randomInt } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import { limits, type Exclusion, type OrganizerCircles, type OrganizerView, type ParticipantView } from "@/contracts/santa";
 import { draw } from "@/domain/draw";
-import { requireOrganizerAccount } from "./accounts";
+import { findAccount, requireOrganizerAccount } from "./accounts";
 import { database } from "./db";
 import { ApiError } from "./errors";
 import { createSession, hashToken, inviteLifetime, newToken, requireSession } from "./security";
@@ -54,7 +54,17 @@ export async function listCircles(request: Request): Promise<OrganizerCircles> {
   return { username, circles };
 }
 
-export function acceptInvitation(token: string, name: string) {
+export async function listParticipantCircles(request: Request): Promise<OrganizerCircles> {
+  const db = database();
+  const { id: accountId, username } = await requireOrganizerAccount(db, request);
+  const circles = await db.circle.findMany({
+    where: { participants: { some: { accountId } } },
+    select: circleFields, orderBy: [{ title: "asc" }, { id: "asc" }],
+  });
+  return { username, circles };
+}
+
+export function acceptInvitation(request: Request, token: string, name: string) {
   const tokenHash = hashToken(token);
   return database().$transaction(async (tx) => {
     const lookup = await tx.invitation.findUnique({
@@ -73,10 +83,17 @@ export function acceptInvitation(token: string, name: string) {
     if (invitation.expiresAt <= new Date()) throw new ApiError("EXPIRED_TOKEN");
     if (circleStatus === "DRAWN") throw new ApiError("ALREADY_DRAWN");
 
+    const account = await findAccount(tx, request);
+    if (account && await tx.participant.findUnique({
+      where: { circleId_accountId: { circleId, accountId: account.id } }, select: { id: true },
+    })) throw new ApiError("ACCOUNT_ALREADY_PARTICIPATES");
+
     const { participantId } = invitation;
     await tx.invitation.update({ where: { tokenHash }, data: { status: "ACCEPTED" } });
-    await tx.participant.update({ where: { circleId_id: { circleId, id: participantId } }, data: { name } });
-    const cookie = await createSession(tx, circleId, "participant", participantId);
+    await tx.participant.update({
+      where: { circleId_id: { circleId, id: participantId } }, data: { name, accountId: account?.id ?? null },
+    });
+    const cookie = account ? undefined : await createSession(tx, circleId, "participant", participantId);
     return { data: { circleId }, cookie };
   });
 }
@@ -159,8 +176,17 @@ export function revokeInvitation(request: Request, circleId: string, participant
 }
 
 async function participantIdFor(tx: Prisma.TransactionClient, request: Request, circleId: string) {
+  const account = await findAccount(tx, request);
+  if (account) {
+    const participant = await tx.participant.findUnique({
+      where: { circleId_accountId: { circleId, accountId: account.id } }, select: { id: true },
+    });
+    if (participant) return participant.id;
+  }
   const id = await requireSession(tx, request, circleId, "participant");
-  if (!id) throw new ApiError("UNAUTHORIZED");
+  if (!id || !await tx.participant.findUnique({
+    where: { circleId_id: { circleId, id }, accountId: null }, select: { id: true },
+  })) throw new ApiError("UNAUTHORIZED");
   return id;
 }
 

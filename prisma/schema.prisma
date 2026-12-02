@@ -39,6 +39,7 @@ model OrganizerAccount {
   username     String             @unique @db.VarChar(32)
   passwordHash String             @db.VarChar(97)
   circles      Circle[]
+  participations Participant[]
   sessions     OrganizerSession[]
 }
 
@@ -55,6 +56,8 @@ model Participant {
   id                    String      @default(uuid()) @db.Uuid
   circleId              String      @db.Uuid
   circle                Circle      @relation(fields: [circleId], references: [id], onDelete: Cascade)
+  accountId             String?     @db.Uuid
+  account               OrganizerAccount? @relation(fields: [accountId], references: [id], onDelete: Restrict)
   name                  String      @db.VarChar(80)
   wish                  String      @default("") @db.VarChar(1000)
   createdAt             DateTime    @default(now())
@@ -66,6 +69,8 @@ model Participant {
   assignmentAsRecipient Assignment? @relation("AssignedRecipient")
 
   @@id([circleId, id])
+  @@unique([circleId, accountId])
+  @@index([accountId])
 }
 
 model Invitation {
