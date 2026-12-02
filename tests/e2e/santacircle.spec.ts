@@ -36,22 +36,17 @@ test("organizer draws privately and a participant sees their result at 360 px", 
   })));
 
   try {
-    let previousLink = "";
     let memberCredentials!: { username: string; password: string };
     const pages = [];
+    const input = page.getByLabel("Invitation link");
+    await expect(input).toHaveValue(/#[\w-]{43}$/);
+    const link = new URL(await input.inputValue());
+    expect(link.origin).toBe(origin);
+    expect(link.pathname).toBe("/en/invite");
+    expect(link.search).toBe("");
+    expect(link.hash).toMatch(/^#[\w-]{43}$/);
     for (const [index, participant] of participants.entries()) {
-      await page.getByLabel("Participant name").fill(participant.name);
-      await page.getByRole("button", { name: "Create invitation" }).click();
-
-      const input = page.getByLabel("Invitation link");
-      await expect(input).not.toHaveValue(previousLink);
       if (index < 2) await expect(page.getByRole("button", { name: "Run draw" })).toBeDisabled();
-      const link = new URL(await input.inputValue());
-      previousLink = link.href;
-      expect(link.origin).toBe(origin);
-      expect(link.pathname).toBe("/en/invite");
-      expect(link.search).toBe("");
-      expect(link.hash).toMatch(/^#[\w-]{43}$/);
 
       const context = contexts[index];
       const preview = await context.request.get(link.pathname);
@@ -84,7 +79,7 @@ test("organizer draws privately and a participant sees their result at 360 px", 
           headers: { origin },
           data: { name: participant.name, token: link.hash.slice(1) },
         });
-        expect(await repeated.json()).toEqual({ ok: false, error: { code: "TOKEN_USED" } });
+        expect(await repeated.json()).toEqual({ ok: false, error: { code: "ACCOUNT_ALREADY_PARTICIPATES" } });
       }
 
       await participantPage.getByLabel("Your wish").fill(participant.wish);
@@ -106,19 +101,11 @@ test("organizer draws privately and a participant sees their result at 360 px", 
     await page.getByRole("button", { name: "Add exclusion" }).click();
     expect(await (await exclusionSaved).json()).toEqual({ ok: true, data: null });
 
-    await page.getByLabel("Participant name").fill("Later guest");
-    await page.getByRole("button", { name: "Create invitation" }).click();
-    await expect(page.getByRole("listitem").filter({ hasText: "Later guest" })).toBeVisible();
-    const pendingInput = page.getByLabel("Invitation link");
-    await expect(pendingInput).not.toHaveValue(previousLink);
-    const pendingLink = new URL(await pendingInput.inputValue());
-    await page.getByRole("button", { name: "Run draw", exact: true }).click();
-    await expect(page.getByText("Draw complete", { exact: true })).toHaveCount(0);
     const drawn = page.waitForResponse(
       (response) => response.request().method() === "POST" &&
         new URL(response.url()).pathname === endpoints.draw.path(circleId),
     );
-    await page.getByRole("button", { name: "Close pending invitations and run draw" }).click();
+    await page.getByRole("button", { name: "Run draw", exact: true }).click();
     expect(await (await drawn).json()).toEqual({ ok: true, data: null });
 
     await expect(page.getByText("Draw complete", { exact: true })).toBeVisible();
@@ -138,16 +125,9 @@ test("organizer draws privately and a participant sees their result at 360 px", 
         exclusions: [{ giverId: expect.any(String), recipientId: expect.any(String) }],
         participants: expect.arrayContaining([
           ...participants.map(({ name }) => ({ id: expect.any(String), name, invitationStatus: "ACCEPTED" })),
-          { id: expect.any(String), name: "Later guest", invitationStatus: "REVOKED" },
         ]),
       },
     });
-
-    const lateAcceptance = await contexts[0].request.post(endpoints.acceptInvitation.path(), {
-      headers: { origin },
-      data: { name: "Later guest", token: pendingLink.hash.slice(1) },
-    });
-    expect(await lateAcceptance.json()).toEqual({ ok: false, error: { code: "INVALID_TOKEN" } });
 
     const roleDenied = await contexts[0].request.get(endpoints.organizer.path(circleId));
     expect(roleDenied.ok()).toBeFalsy();
@@ -201,9 +181,7 @@ test("a new organizer session can reopen all circles and retained participants",
   const credentials = await registerOrganizer(page);
   const origin = new URL(page.url()).origin;
   await createCircle(page, "First circle");
-  await page.getByLabel("Participant name").fill("Future participant");
-  await page.getByRole("button", { name: "Create invitation" }).click();
-  await expect(page.getByRole("listitem").filter({ hasText: "Future participant" })).toBeVisible();
+  await expect(page.getByLabel("Invitation link")).toHaveValue(/#[\w-]{43}$/);
   await page.getByRole("link", { name: "Back to circles" }).click();
   await createCircle(page, "Second circle");
   await page.getByRole("link", { name: "Back to circles" }).click();
@@ -221,7 +199,7 @@ test("a new organizer session can reopen all circles and retained participants",
     await expect(signedIn.getByRole("heading", { name: "Your circles" })).toBeVisible();
     await expect(signedIn.getByRole("link", { name: /Second circle/ })).toBeVisible();
     await signedIn.getByRole("link", { name: /First circle/ }).click();
-    await expect(signedIn.getByRole("listitem").filter({ hasText: "Future participant" })).toBeVisible();
+    await expect(signedIn.getByLabel("Invitation link")).toHaveValue(/#[\w-]{43}$/);
   } finally {
     await freshSession.close();
   }
