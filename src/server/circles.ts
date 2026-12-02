@@ -5,7 +5,7 @@ import { draw } from "@/domain/draw";
 import { findAccount, requireOrganizerAccount } from "./accounts";
 import { database } from "./db";
 import { ApiError } from "./errors";
-import { hashToken, inviteLifetime, newToken, requireSession } from "./security";
+import { hashToken, inviteLifetime, newToken, requireSession, universalInviteCircleId, universalInviteToken } from "./security";
 
 const circleFields = { id: true, title: true, status: true } as const;
 const exclusionFields = { giverId: true, recipientId: true } as const;
@@ -68,6 +68,24 @@ export function acceptInvitation(request: Request, token: string, name: string) 
   const tokenHash = hashToken(token);
   return database().$transaction(async (tx) => {
     const account = await requireOrganizerAccount(tx, request);
+    const universalCircleId = universalInviteCircleId(token);
+    if (universalCircleId) {
+      const circleStatus = await lockCircle(tx, universalCircleId);
+      if (circleStatus === "DRAWN") throw new ApiError("ALREADY_DRAWN");
+      if (await tx.participant.findUnique({
+        where: { circleId_accountId: { circleId: universalCircleId, accountId: account.id } }, select: { id: true },
+      })) throw new ApiError("ACCOUNT_ALREADY_PARTICIPATES");
+      if (await tx.participant.count({ where: { circleId: universalCircleId } }) >= limits.participants) {
+        throw new ApiError("PARTICIPANT_LIMIT");
+      }
+      await tx.participant.create({
+        data: {
+          circleId: universalCircleId, name, accountId: account.id,
+          invitation: { create: { tokenHash: hashToken(newToken()), status: "ACCEPTED", expiresAt: new Date(Date.now() + inviteLifetime) } },
+        },
+      });
+      return { data: { circleId: universalCircleId } };
+    }
     const lookup = await tx.invitation.findUnique({
       where: { tokenHash }, select: { circleId: true },
     });
@@ -141,8 +159,9 @@ export function getParticipant(request: Request, circleId: string): Promise<Part
   }, { isolationLevel: "RepeatableRead" });
 }
 
-export function issueInvitation(request: Request, circleId: string, name: string) {
+export function issueInvitation(request: Request, circleId: string, name?: string) {
   return changeOpenCircle(request, circleId, async (tx) => {
+    if (name === undefined) return { token: universalInviteToken(circleId) };
     if (await tx.participant.count({ where: { circleId } }) >= limits.participants) {
       throw new ApiError("PARTICIPANT_LIMIT");
     }

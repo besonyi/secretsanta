@@ -15,6 +15,8 @@ services:
         fromDatabase:
           name: santacircle-db
           property: connectionString
+      - key: INVITE_SECRET
+        generateValue: true
 
 databases:
   - name: santacircle-db

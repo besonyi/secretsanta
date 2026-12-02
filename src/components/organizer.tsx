@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useRef, useState, type FormEvent } from "react";
-import { limits, type ErrorCode, type Exclusion, type Locale, type Operations } from "@/contracts/santa";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { type ErrorCode, type Exclusion, type Locale, type Operations } from "@/contracts/santa";
 import { messages } from "@/i18n/messages";
 import { useCircleView } from "./circle-view";
 import { ErrorNotice, Frame } from "./frame";
@@ -54,16 +54,21 @@ export function Organizer({ locale, circleId }: { locale: Locale; circleId: stri
     setBusy(false);
   }
 
+  useEffect(() => {
+    if (!view || drawn || invite) return;
+    let current = true;
+    void request("issueInvitation", {}).then((result) => {
+      if (current && result.ok) setInvite(`${window.location.origin}/${locale}/invite#${result.data.token}`);
+    });
+    return () => { current = false; };
+  }, [circleId, drawn, invite, locale, view]);
+
   async function issue(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const form = event.currentTarget;
-    const name = String(new FormData(form).get("name") ?? "").trim();
-    if (!name) return setError("INVALID_INPUT");
-    const result = await mutate("issueInvitation", { name });
+    const result = await mutate("issueInvitation", {});
     if (result.ok) {
       setInvite(`${window.location.origin}/${locale}/invite#${result.data.token}`);
       setCopyNotice("");
-      form.reset();
     }
   }
 
@@ -144,8 +149,6 @@ export function Organizer({ locale, circleId }: { locale: Locale; circleId: stri
               ) : <p className="muted">{t.noParticipants}</p>}
               {!drawn && (
                 <form className="form-stack" onSubmit={issue}>
-                  <label htmlFor="participant-name">{t.participantName}</label>
-                  <input id="participant-name" name="name" maxLength={limits.name} required />
                   <button className="primary" type="submit" disabled={busy}>{t.createInvitation}</button>
                 </form>
               )}

@@ -73,7 +73,8 @@ const requiredText = (max: number) => z.string().trim().min(1).max(max).refine((
 const id = z.uuid();
 const title = z.strictObject({ title: requiredText(limits.title) });
 const name = z.strictObject({ name: requiredText(limits.name) });
-const invite = name.extend({ token: z.string() });
+const acceptInvite = z.strictObject({ name: requiredText(limits.name), token: z.string() });
+const issueInvite = name.partial();
 const revoke = z.strictObject({ participantId: id });
 const wish = z.strictObject({ wish: z.string().max(limits.wish).refine((value) => !value.includes("\0")) });
 const exclusions = z.strictObject({
@@ -135,7 +136,7 @@ export function postAcceptance(request: Request) {
   return reply(async () => {
     requireOrigin(request);
     await rateLimit(request, "accept");
-    const input = await body(request, invite);
+    const input = await body(request, acceptInvite);
     if (!tokenPattern.test(input.token)) throw new ApiError("INVALID_TOKEN");
     return acceptInvitation(request, input.token, input.name);
   });
@@ -155,7 +156,7 @@ function circleRoute<T>(action: (request: Request, circleId: string) => Promise<
 export const readOrganizer = circleRoute(getOrganizer);
 export const readParticipant = circleRoute(getParticipant);
 export const postInvitation = circleRoute(async (request, circleId) =>
-  issueInvitation(request, circleId, (await body(request, name)).name),
+  issueInvitation(request, circleId, (await body(request, issueInvite)).name),
 );
 export const postRevocation = circleRoute(async (request, circleId) =>
   revokeInvitation(request, circleId, (await body(request, revoke)).participantId),

@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { isIP } from "node:net";
 import type { Prisma } from "@prisma/client";
 import type { Role } from "@/contracts/santa";
@@ -12,6 +12,39 @@ export const inviteLifetime = 7 * day;
 
 export const newToken = () => randomBytes(32).toString("base64url");
 export const hashToken = (token: string) => createHash("sha256").update(token).digest("hex");
+
+const universalInvitePrefix = "u";
+const universalInviteIdLength = 22;
+const universalInviteSignatureLength = 20;
+
+function inviteSecret() {
+  return process.env.INVITE_SECRET ?? process.env.DATABASE_URL ?? "local-development-secret";
+}
+
+export function universalInviteToken(circleId: string) {
+  const id = Buffer.from(circleId.replaceAll("-", ""), "hex").toString("base64url");
+  const signature = createHmac("sha256", inviteSecret()).update(`circle:${circleId}`).digest("base64url")
+    .slice(0, universalInviteSignatureLength);
+  return `${universalInvitePrefix}${id}${signature}`;
+}
+
+export function universalInviteCircleId(token: string) {
+  if (!token.startsWith(universalInvitePrefix) || token.length !== 1 + universalInviteIdLength + universalInviteSignatureLength) {
+    return null;
+  }
+  try {
+    const id = Buffer.from(token.slice(1, 1 + universalInviteIdLength), "base64url").toString("hex");
+    if (id.length !== 32) return null;
+    const circleId = `${id.slice(0, 8)}-${id.slice(8, 12)}-${id.slice(12, 16)}-${id.slice(16, 20)}-${id.slice(20)}`;
+    const expected = createHmac("sha256", inviteSecret()).update(`circle:${circleId}`).digest("base64url")
+      .slice(0, universalInviteSignatureLength);
+    const actual = Buffer.from(token.slice(1 + universalInviteIdLength));
+    if (actual.length !== Buffer.byteLength(expected) || !timingSafeEqual(actual, Buffer.from(expected))) return null;
+    return circleId;
+  } catch {
+    return null;
+  }
+}
 
 export function requireOrigin(request: Request) {
   const expected = process.env.APP_ORIGIN;

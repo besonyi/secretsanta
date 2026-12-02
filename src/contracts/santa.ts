@@ -41,7 +41,7 @@ export type Operations = {
   acceptInvitation: { input: { token: string; name: string }; output: { circleId: string } };
   organizer: { input: undefined; output: OrganizerView };
   participant: { input: undefined; output: ParticipantView };
-  issueInvitation: { input: { name: string }; output: { token: string } };
+  issueInvitation: { input: { name?: string }; output: { token: string } };
   revokeInvitation: { input: { participantId: string }; output: null };
   updateWish: { input: { wish: string }; output: null };
   updateExclusions: { input: { exclusions: Exclusion[] }; output: null };
