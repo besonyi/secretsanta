@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
-import { limits, type ErrorCode, type Locale } from "@/contracts/santa";
+import { limits, organizerCredentials, type ErrorCode, type Locale } from "@/contracts/santa";
 import { messages } from "@/i18n/messages";
 import { ErrorNotice, Frame } from "./frame";
 import { request } from "./santa-api";
@@ -12,16 +12,27 @@ export function Home({ locale }: { locale: Locale }) {
   const t = messages[locale];
   const [error, setError] = useState<ErrorCode | null>(null);
   const [busy, setBusy] = useState(false);
+  const [registering, setRegistering] = useState(false);
+  const circlesPath = `/${locale}/organizer`;
 
-  async function create(event: FormEvent<HTMLFormElement>) {
+  useEffect(() => {
+    let current = true;
+    void request("listCircles", undefined).then((result) => {
+      if (current && result.ok) router.replace(circlesPath);
+    });
+    return () => { current = false; };
+  }, [circlesPath, router]);
+
+  async function authenticate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const title = String(new FormData(event.currentTarget).get("title") ?? "").trim();
-    if (!title) return setError("INVALID_INPUT");
+    const form = new FormData(event.currentTarget);
+    const username = String(form.get("username") ?? "").trim();
+    const password = String(form.get("password") ?? "");
     setError(null);
     setBusy(true);
-    const result = await request("createCircle", { title });
+    const result = await request(registering ? "registerOrganizer" : "loginOrganizer", { username, password });
     if (result.ok) {
-      router.push(`/${locale}/organizer/${encodeURIComponent(result.data.circleId)}`);
+      router.replace(circlesPath);
       return;
     }
     setError(result.error.code);
@@ -37,13 +48,33 @@ export function Home({ locale }: { locale: Locale }) {
           <p>{t.homeIntro}</p>
         </section>
         <section className="card start-card">
-          <h2>{t.createTitle}</h2>
-          <form className="form-stack" method="post" onSubmit={create}>
-            <label htmlFor="circle-name">{t.circleName}</label>
-            <input id="circle-name" name="title" type="text" maxLength={limits.title} required />
+          <h2>{registering ? t.createAccount : t.organizerLogin}</h2>
+          <form key={String(registering)} className="form-stack" method="post" onSubmit={authenticate}>
+            <label htmlFor="organizer-username">{t.username}</label>
+            <input id="organizer-username" name="username" autoComplete="username" autoCapitalize="none"
+              spellCheck={false} minLength={organizerCredentials.usernameMin} maxLength={organizerCredentials.usernameMax}
+              pattern="[A-Za-z0-9_.\-]+" aria-describedby={registering ? "username-hint" : undefined} required />
+            {registering && <p id="username-hint" className="muted small">{t.usernameHint}</p>}
+            <label htmlFor="organizer-password">{t.password}</label>
+            <input id="organizer-password" name="password" type="password"
+              autoComplete={registering ? "new-password" : "current-password"}
+              minLength={registering ? organizerCredentials.passwordMin : undefined}
+              maxLength={organizerCredentials.passwordMax}
+              aria-describedby={registering ? "password-hint" : undefined} required />
+            {registering && <p id="password-hint" className="muted small">{t.passwordHint}</p>}
             <ErrorNotice locale={locale} code={error} />
-            <button className="primary" type="submit" disabled={busy}>{busy ? t.saving : t.createCircle}</button>
+            <button className="primary" type="submit" disabled={busy}>
+              {busy ? t.saving : registering ? t.register : t.logIn}
+            </button>
           </form>
+          <div className="form-stack">
+            <button className="secondary" type="button" disabled={busy} onClick={() => {
+              setRegistering(!registering);
+              setError(null);
+            }}>
+              {registering ? t.backToLogin : t.createAccount}
+            </button>
+          </div>
         </section>
       </div>
     </Frame>

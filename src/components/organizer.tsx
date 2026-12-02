@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import Link from "next/link";
+import { useRef, useState, type FormEvent } from "react";
 import { limits, type ErrorCode, type Exclusion, type Locale, type Operations } from "@/contracts/santa";
 import { messages } from "@/i18n/messages";
 import { useCircleView } from "./circle-view";
@@ -19,6 +20,8 @@ export function Organizer({ locale, circleId }: { locale: Locale; circleId: stri
   const [copyNotice, setCopyNotice] = useState("");
   const [giverId, setGiverId] = useState("");
   const [recipientId, setRecipientId] = useState("");
+  const [confirmDraw, setConfirmDraw] = useState(false);
+  const drawButton = useRef<HTMLButtonElement>(null);
   const drawn = view?.circle.status === "DRAWN";
   const participants = view?.participants ?? [];
   const pending = participants.some(({ invitationStatus }) => invitationStatus === "PENDING");
@@ -33,8 +36,11 @@ export function Organizer({ locale, circleId }: { locale: Locale; circleId: stri
     setError(null);
     setNotice("");
     const result = await request(action, input, circleId);
-    if (result.ok || result.error.code === "ALREADY_DRAWN") await refresh();
+    if (result.ok || result.error.code === "ALREADY_DRAWN" || result.error.code === "PENDING_INVITATIONS") {
+      await refresh();
+    }
     if (!result.ok) setError(result.error.code);
+    if (result.ok) setConfirmDraw(false);
     setBusy(false);
     return result;
   }
@@ -43,6 +49,7 @@ export function Organizer({ locale, circleId }: { locale: Locale; circleId: stri
     setBusy(true);
     setNotice("");
     setError(null);
+    setConfirmDraw(false);
     await refresh();
     setBusy(false);
   }
@@ -98,6 +105,7 @@ export function Organizer({ locale, circleId }: { locale: Locale; circleId: stri
 
   return (
     <Frame locale={locale} path={path}>
+      <Link className="secondary back-link" href={`/${locale}/organizer`}>{t.backToCircles}</Link>
       <div className="page-heading">
         <div>
           {view && <p className="eyebrow">{t.organizerTitle}</p>}
@@ -106,10 +114,11 @@ export function Organizer({ locale, circleId }: { locale: Locale; circleId: stri
         <button className="secondary" type="button" onClick={reload} disabled={busy || (!view && !loadError)}>{t.refresh}</button>
       </div>
       <ErrorNotice locale={locale} code={loadError} />
+      {loadError === "UNAUTHORIZED" && <Link className="primary" href={`/${locale}`}>{t.logIn}</Link>}
       {!view && !loadError && <p role="status">{t.loading}</p>}
       {view && (
         <>
-          <p className="session-note">{t.organizerSession}</p>
+          <p className="session-note">{t.organizerParticipation}</p>
           <ErrorNotice locale={locale} code={error} />
           <p className="action-feedback" role="status">{busy ? t.saving : notice}</p>
           <div className="dashboard">
@@ -200,8 +209,24 @@ export function Organizer({ locale, circleId }: { locale: Locale; circleId: stri
                   <p>{t.drawIntro}</p>
                   {pending && <p className="notice">{t.drawPending}</p>}
                   {tooFew && <p className="muted">{t.drawTooFew}</p>}
-                  <button className="primary" type="button" disabled={busy || pending || tooFew}
-                    onClick={() => mutate("draw", {})}>{t.runDraw}</button>
+                  <button ref={drawButton} className="primary" type="button" disabled={busy || tooFew}
+                    aria-expanded={pending ? confirmDraw : undefined}
+                    onClick={() => pending ? setConfirmDraw(!confirmDraw) : void mutate("draw", {})}>
+                    {t.runDraw}
+                  </button>
+                  {pending && confirmDraw && !tooFew && (
+                    <div className="form-stack notice">
+                      <p>{t.drawConfirmPending}</p>
+                      <div className="row-actions">
+                        <button className="primary" type="button" disabled={busy}
+                          onClick={() => mutate("draw", { closePending: true })}>{t.drawClosePending}</button>
+                        <button className="secondary" type="button" disabled={busy} onClick={() => {
+                          setConfirmDraw(false);
+                          drawButton.current?.focus();
+                        }}>{t.cancel}</button>
+                      </div>
+                    </div>
+                  )}
                 </>
               )}
             </section>

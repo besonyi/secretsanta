@@ -202,6 +202,7 @@ button:disabled { opacity: .55; }
 
 .page-heading { margin-bottom: 1rem; }
 .page-heading > div { min-width: 0; }
+.back-link { margin-bottom: 1rem; }
 .eyebrow { color: var(--berry); font-size: .85rem; font-weight: 750; }
 .participant-name { margin-top: .35rem; color: var(--muted); }
 .session-note { max-width: 68ch; margin-bottom: 1rem; color: var(--muted); }
@@ -228,6 +229,14 @@ button:disabled { opacity: .55; }
   padding-block: .5rem;
   border-bottom: 1px solid var(--border);
 }
+
+.circle-link {
+  min-height: 2.75rem;
+  color: var(--pine);
+  font-weight: 650;
+}
+
+.circle-link:hover .wrap { text-decoration: underline; }
 
 .row-actions { @apply flex flex-wrap items-center gap-2; }
 

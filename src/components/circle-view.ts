@@ -4,19 +4,19 @@ import { useCallback, useEffect, useState } from "react";
 import type { ApiResult, Operations } from "@/contracts/santa";
 import { request } from "./santa-api";
 
-export function useCircleView<K extends "organizer" | "participant">(role: K, circleId: string) {
+export function useCircleView<K extends "organizer" | "participant" | "listCircles">(operation: K, circleId = "") {
   const [result, setResult] = useState<ApiResult<Operations[K]["output"]> | null>(null);
   const refresh = useCallback(async () => {
-    setResult(await request(role, undefined, circleId));
-  }, [role, circleId]);
+    setResult(await request(operation, undefined, circleId));
+  }, [operation, circleId]);
 
   useEffect(() => {
     let current = true;
-    void request(role, undefined, circleId).then((next) => {
+    void request(operation, undefined, circleId).then((next) => {
       if (current) setResult(next);
     });
     return () => { current = false; };
-  }, [role, circleId]);
+  }, [operation, circleId]);
 
   return {
     view: result?.ok ? result.data : null,
