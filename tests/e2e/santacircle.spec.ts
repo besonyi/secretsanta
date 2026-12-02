@@ -159,7 +159,7 @@ test("organizer draws privately and a participant sees their result at 360 px", 
     const member = pages[0];
     const username = `member-${randomUUID().slice(0, 12)}`;
     const password = "test only participant password";
-    await member.goto("/en?role=participant");
+    await member.getByRole("link", { name: "Link my participation" }).click();
     await member.getByRole("button", { name: "Create account", exact: true }).click();
     await member.getByLabel("Username").fill(username);
     await member.getByLabel("Password", { exact: true }).fill(password);
