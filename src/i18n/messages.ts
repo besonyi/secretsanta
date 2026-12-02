@@ -22,6 +22,10 @@ const en = {
   createCircle: "Create circle",
   organizerTitle: "Organizer",
   participantTitle: "Participant",
+  participantLogin: "Participant sign-in",
+  participantCircles: "My participant circles",
+  noParticipantCircles: "Join a circle using your invitation link to see it here.",
+  linkParticipation: "Link my participation",
   inviteTitle: "Join the circle",
   inviteIntro: "Confirm your name to accept your personal invitation.",
   yourName: "Your name",
@@ -88,6 +92,7 @@ const en = {
     PARTICIPANT_LIMIT: "This circle has reached its participant limit.",
     INVALID_CREDENTIALS: "The username or password is incorrect.",
     USERNAME_TAKEN: "This username is already taken.",
+    ACCOUNT_ALREADY_PARTICIPATES: "This account already participates in this circle.",
   },
 };
 
@@ -115,6 +120,10 @@ const ru: Messages = {
   createCircle: "Создать круг",
   organizerTitle: "Организатор",
   participantTitle: "Участник",
+  participantLogin: "Вход для участника",
+  participantCircles: "Круги, в которых я участвую",
+  noParticipantCircles: "Примите приглашение, чтобы увидеть круг здесь.",
+  linkParticipation: "Привязать участие к аккаунту",
   inviteTitle: "Вступить в круг",
   inviteIntro: "Подтвердите своё имя, чтобы принять личное приглашение.",
   yourName: "Ваше имя",
@@ -181,6 +190,7 @@ const ru: Messages = {
     PARTICIPANT_LIMIT: "Достигнут лимит участников круга.",
     INVALID_CREDENTIALS: "Неверное имя пользователя или пароль.",
     USERNAME_TAKEN: "Это имя пользователя уже занято.",
+    ACCOUNT_ALREADY_PARTICIPATES: "Этот аккаунт уже участвует в круге.",
   },
 };
 
@@ -206,6 +216,10 @@ const ro: Messages = {
   createCircle: "Creează cercul",
   organizerTitle: "Organizator",
   participantTitle: "Participant",
+  participantLogin: "Autentificare ca participant",
+  participantCircles: "Cercurile în care particip",
+  noParticipantCircles: "Acceptă o invitație pentru a vedea cercul aici.",
+  linkParticipation: "Asociază participarea cu contul",
   inviteTitle: "Intră în cerc",
   inviteIntro: "Confirmă-ți numele pentru a accepta invitația personală.",
   yourName: "Numele tău",
@@ -272,6 +286,7 @@ const ro: Messages = {
     PARTICIPANT_LIMIT: "Acest cerc a atins limita de participanți.",
     INVALID_CREDENTIALS: "Numele de utilizator sau parola este incorectă.",
     USERNAME_TAKEN: "Acest nume de utilizator este deja folosit.",
+    ACCOUNT_ALREADY_PARTICIPATES: "Acest cont participă deja în acest cerc.",
   },
 };
 

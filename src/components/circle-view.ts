@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { ApiResult, Operations } from "@/contracts/santa";
 import { request } from "./santa-api";
 
-export function useCircleView<K extends "organizer" | "participant" | "listCircles">(operation: K, circleId = "") {
+export function useCircleView<K extends "organizer" | "participant" | "listCircles" | "listParticipantCircles">(operation: K, circleId = "") {
   const [result, setResult] = useState<ApiResult<Operations[K]["output"]> | null>(null);
   const refresh = useCallback(async () => {
     setResult(await request(operation, undefined, circleId));

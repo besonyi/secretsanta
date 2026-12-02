@@ -203,6 +203,7 @@ button:disabled { opacity: .55; }
 .page-heading { margin-bottom: 1rem; }
 .page-heading > div { min-width: 0; }
 .back-link { margin-bottom: 1rem; }
+.dashboard.participant-circles { grid-template-columns: 1fr; }
 .eyebrow { color: var(--berry); font-size: .85rem; font-weight: 750; }
 .participant-name { margin-top: .35rem; color: var(--muted); }
 .session-note { max-width: 68ch; margin-bottom: 1rem; color: var(--muted); }

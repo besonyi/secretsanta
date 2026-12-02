@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState, type FormEvent } from "react";
 import { limits, type ErrorCode, type Locale } from "@/contracts/santa";
 import { messages } from "@/i18n/messages";
@@ -39,6 +40,11 @@ export function Participant({ locale, circleId }: { locale: Locale; circleId: st
 
   return (
     <Frame locale={locale} path={`/participant/${encodeURIComponent(circleId)}`}>
+      <div className="row-actions back-link">
+        <Link className="secondary" href={`/${locale}/participant`}>{t.participantCircles}</Link>
+        {(view || loadError === "UNAUTHORIZED") &&
+          <Link className="secondary" href={`/${locale}?role=participant`}>{t.linkParticipation}</Link>}
+      </div>
       <div className="page-heading">
         <div>
           {view && <p className="eyebrow">{t.participantTitle}</p>}

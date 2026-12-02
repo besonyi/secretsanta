@@ -1,27 +1,29 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
-import { limits, organizerCredentials, type ErrorCode, type Locale } from "@/contracts/santa";
+import { limits, organizerCredentials, type ErrorCode, type Locale, type Role } from "@/contracts/santa";
 import { messages } from "@/i18n/messages";
 import { ErrorNotice, Frame } from "./frame";
 import { request } from "./santa-api";
 
-export function Home({ locale }: { locale: Locale }) {
+export function Home({ locale, role }: { locale: Locale; role: Role }) {
   const router = useRouter();
   const t = messages[locale];
   const [error, setError] = useState<ErrorCode | null>(null);
   const [busy, setBusy] = useState(false);
   const [registering, setRegistering] = useState(false);
-  const circlesPath = `/${locale}/organizer`;
+  const circlesPath = `/${locale}/${role}`;
+  const participant = role === "participant";
 
   useEffect(() => {
     let current = true;
-    void request("listCircles", undefined).then((result) => {
+    void request(participant ? "listParticipantCircles" : "listCircles", undefined).then((result) => {
       if (current && result.ok) router.replace(circlesPath);
     });
     return () => { current = false; };
-  }, [circlesPath, router]);
+  }, [circlesPath, participant, router]);
 
   async function authenticate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -40,7 +42,7 @@ export function Home({ locale }: { locale: Locale }) {
   }
 
   return (
-    <Frame locale={locale}>
+    <Frame locale={locale} path={participant ? "/?role=participant" : ""}>
       <div className="home-grid">
         <section className="hero">
           <span className="hero-star" aria-hidden="true">✦</span>
@@ -48,7 +50,13 @@ export function Home({ locale }: { locale: Locale }) {
           <p>{t.homeIntro}</p>
         </section>
         <section className="card start-card">
-          <h2>{registering ? t.createAccount : t.organizerLogin}</h2>
+          <h2>{registering ? t.createAccount : participant ? t.participantLogin : t.organizerLogin}</h2>
+          <div className="row-actions">
+            <Link className={participant ? "secondary" : "primary"} href={`/${locale}`}
+              aria-current={!participant ? "page" : undefined}>{t.organizerTitle}</Link>
+            <Link className={participant ? "primary" : "secondary"} href={`/${locale}?role=participant`}
+              aria-current={participant ? "page" : undefined}>{t.participantTitle}</Link>
+          </div>
           <form key={String(registering)} className="form-stack" method="post" onSubmit={authenticate}>
             <label htmlFor="organizer-username">{t.username}</label>
             <input id="organizer-username" name="username" autoComplete="username" autoCapitalize="none"
