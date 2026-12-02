@@ -37,6 +37,7 @@ test("organizer draws privately and a participant sees their result at 360 px", 
 
   try {
     let previousLink = "";
+    let memberCredentials!: { username: string; password: string };
     const pages = [];
     for (const [index, participant] of participants.entries()) {
       await page.getByLabel("Participant name").fill(participant.name);
@@ -56,11 +57,24 @@ test("organizer draws privately and a participant sees their result at 360 px", 
       const preview = await context.request.get(link.pathname);
       expect(preview.ok()).toBeTruthy();
       expect(preview.headers()["referrer-policy"]).toBe("no-referrer");
+      if (index === 0) {
+        const anonymousAcceptance = await context.request.post(endpoints.acceptInvitation.path(), {
+          headers: { origin },
+          data: { name: participant.name, token: link.hash.slice(1) },
+        });
+        expect(anonymousAcceptance.status()).toBe(401);
+      }
 
       const participantPage = await context.newPage();
       pages.push(participantPage);
       await participantPage.goto(link.href);
       await expect(participantPage).toHaveURL(link.origin + link.pathname);
+      await participantPage.getByLabel("Username").fill(`member-${randomUUID().slice(0, 12)}`);
+      const memberUsername = await participantPage.getByLabel("Username").inputValue();
+      const memberPassword = "test only participant password";
+      await participantPage.getByLabel("Password", { exact: true }).fill(memberPassword);
+      await participantPage.getByRole("button", { name: "Register", exact: true }).click();
+      if (index === 0) memberCredentials = { username: memberUsername, password: memberPassword };
       await participantPage.getByLabel("Your name").fill(participant.name);
       await participantPage.getByRole("button", { name: "Accept invitation" }).click();
       await expect(participantPage).toHaveURL(origin + "/en/participant/" + circleId);
@@ -157,14 +171,8 @@ test("organizer draws privately and a participant sees their result at 360 px", 
     expect(await pages[0].evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
 
     const member = pages[0];
-    const username = `member-${randomUUID().slice(0, 12)}`;
-    const password = "test only participant password";
-    await member.getByRole("link", { name: "Link my participation" }).click();
-    await member.getByRole("button", { name: "Create account", exact: true }).click();
-    await member.getByLabel("Username").fill(username);
-    await member.getByLabel("Password", { exact: true }).fill(password);
-    await member.getByRole("button", { name: "Register", exact: true }).click();
-    await expect(member).toHaveURL(/\/en\/participant$/);
+    await expect(member.getByRole("link", { name: "Link my participation" })).toHaveCount(0);
+    await member.goto("/en/participant");
     await expect(member.getByRole("link", { name: /Winter circle/ })).toBeVisible();
     await member.getByRole("button", { name: "Log out" }).click();
     await expect(member).toHaveURL(/\/en(?:\?role=participant)?$/);
@@ -174,8 +182,8 @@ test("organizer draws privately and a participant sees their result at 360 px", 
     try {
       const signedIn = await newDevice.newPage();
       await signedIn.goto("/en?role=participant");
-      await signedIn.getByLabel("Username").fill(username);
-      await signedIn.getByLabel("Password", { exact: true }).fill(password);
+      await signedIn.getByLabel("Username").fill(memberCredentials.username);
+      await signedIn.getByLabel("Password", { exact: true }).fill(memberCredentials.password);
       await signedIn.getByRole("button", { name: "Log in", exact: true }).click();
       await signedIn.getByRole("link", { name: /Winter circle/ }).click();
       await expect(signedIn.getByTestId("recipient-name")).toHaveText(participants[0].recipient);
@@ -245,6 +253,9 @@ test("language switch, visible keyboard focus, and invalid invitation", async ({
 
   await page.goto("/en/invite#" + "A".repeat(43));
   await expect(page).toHaveURL(/\/en\/invite$/);
+  await page.getByLabel("Username").fill(`member-${randomUUID().slice(0, 12)}`);
+  await page.getByLabel("Password", { exact: true }).fill("test only participant password");
+  await page.getByRole("button", { name: "Register", exact: true }).click();
   await page.getByLabel("Your name").fill("Invalid invitation");
   await page.getByRole("button", { name: "Accept invitation" }).click();
   await expect(page.locator("main").getByRole("alert")).toHaveText("This invitation link is invalid.");
