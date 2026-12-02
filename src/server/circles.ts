@@ -1,13 +1,21 @@
 import { randomInt } from "node:crypto";
 import type { Prisma } from "@prisma/client";
-import { limits, type Exclusion, type OrganizerView, type ParticipantView } from "@/contracts/santa";
+import { limits, type Exclusion, type OrganizerCircles, type OrganizerView, type ParticipantView } from "@/contracts/santa";
 import { draw } from "@/domain/draw";
+import { requireOrganizerAccount } from "./accounts";
 import { database } from "./db";
 import { ApiError } from "./errors";
 import { createSession, hashToken, inviteLifetime, newToken, requireSession } from "./security";
 
 const circleFields = { id: true, title: true, status: true } as const;
 const exclusionFields = { giverId: true, recipientId: true } as const;
+
+async function requireCircleOwner(tx: Prisma.TransactionClient, request: Request, circleId: string) {
+  const { id: organizerId } = await requireOrganizerAccount(tx, request);
+  const circle = await tx.circle.findUnique({ where: { id: circleId, organizerId }, select: circleFields });
+  if (!circle) throw new ApiError("UNAUTHORIZED");
+  return circle;
+}
 
 async function lockCircle(tx: Prisma.TransactionClient, circleId: string) {
   const [circle] = await tx.$queryRaw<{ status: "OPEN" | "DRAWN" }[]>`
@@ -23,18 +31,27 @@ function changeOpenCircle<T>(
   change: (tx: Prisma.TransactionClient) => Promise<T>,
 ) {
   return database().$transaction(async (tx) => {
-    await requireSession(tx, request, circleId, "organizer");
+    await requireCircleOwner(tx, request, circleId);
     if (await lockCircle(tx, circleId) === "DRAWN") throw new ApiError("ALREADY_DRAWN");
     return change(tx);
   });
 }
 
-export function createCircle(title: string) {
+export function createCircle(request: Request, title: string) {
   return database().$transaction(async (tx) => {
-    const { id: circleId } = await tx.circle.create({ data: { title }, select: { id: true } });
-    const cookie = await createSession(tx, circleId, "organizer");
-    return { data: { circleId }, cookie };
+    const { id: organizerId } = await requireOrganizerAccount(tx, request);
+    const { id: circleId } = await tx.circle.create({ data: { title, organizerId }, select: { id: true } });
+    return { circleId };
   });
+}
+
+export async function listCircles(request: Request): Promise<OrganizerCircles> {
+  const db = database();
+  const { id: organizerId, username } = await requireOrganizerAccount(db, request);
+  const circles = await db.circle.findMany({
+    where: { organizerId }, select: circleFields, orderBy: [{ title: "asc" }, { id: "asc" }],
+  });
+  return { username, circles };
 }
 
 export function acceptInvitation(token: string, name: string) {
@@ -66,9 +83,8 @@ export function acceptInvitation(token: string, name: string) {
 
 export function getOrganizer(request: Request, circleId: string): Promise<OrganizerView> {
   return database().$transaction(async (tx) => {
-    await requireSession(tx, request, circleId, "organizer");
-    const [circle, participants, exclusions] = await Promise.all([
-      tx.circle.findUniqueOrThrow({ where: { id: circleId }, select: circleFields }),
+    const circle = await requireCircleOwner(tx, request, circleId);
+    const [participants, exclusions] = await Promise.all([
       tx.participant.findMany({
         where: { circleId },
         select: { id: true, name: true, invitation: { select: { status: true } } },
@@ -180,18 +196,26 @@ export function updateExclusions(request: Request, circleId: string, exclusions:
   });
 }
 
-export function drawCircle(request: Request, circleId: string) {
+export function drawCircle(request: Request, circleId: string, closePending = false) {
   return changeOpenCircle(request, circleId, async (tx) => {
     const invites = await tx.invitation.findMany({
       where: { circleId, status: { in: ["PENDING", "ACCEPTED"] } },
       select: { status: true, participantId: true },
     });
-    if (invites.some(({ status }) => status === "PENDING")) throw new ApiError("PENDING_INVITATIONS");
+    const pendingIds = invites.filter(({ status }) => status === "PENDING").map(({ participantId }) => participantId);
+    if (pendingIds.length && !closePending) throw new ApiError("PENDING_INVITATIONS");
 
     const exclusions = await tx.exclusion.findMany({ where: { circleId }, select: exclusionFields });
-    const result = draw(invites.map(({ participantId }) => participantId), exclusions, randomInt);
+    const acceptedIds = invites.filter(({ status }) => status === "ACCEPTED").map(({ participantId }) => participantId);
+    const result = draw(acceptedIds, exclusions, randomInt);
     if (!result.ok) throw new ApiError(result.code);
 
+    if (pendingIds.length) {
+      await tx.invitation.updateMany({ where: { circleId, status: "PENDING" }, data: { status: "REVOKED" } });
+      await tx.exclusion.deleteMany({
+        where: { circleId, OR: [{ giverId: { in: pendingIds } }, { recipientId: { in: pendingIds } }] },
+      });
+    }
     await tx.assignment.createMany({ data: result.assignments.map((assignment) => ({ circleId, ...assignment })) });
     await tx.circle.update({ where: { id: circleId }, data: { status: "DRAWN" } });
     return null;

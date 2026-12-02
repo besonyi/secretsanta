@@ -29,8 +29,19 @@ export function sessionCookieName(role: Role, circleId: string) {
 }
 
 export function sessionCookie(role: Role, circleId: string, token: string) {
+  return privateCookie(sessionCookieName(role, circleId), token, sessionLifetime);
+}
+
+export function privateCookie(name: string, token: string, lifetime: number) {
   const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
-  return `${sessionCookieName(role, circleId)}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${sessionLifetime / 1000}${secure}`;
+  return `${name}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${lifetime / 1000}${secure}`;
+}
+
+export function sessionToken(request: Request, cookieName: string) {
+  const prefix = `${cookieName}=`;
+  const entry = request.headers.get("cookie")?.split(";").find((value) => value.trimStart().startsWith(prefix));
+  const token = entry?.trimStart().slice(prefix.length);
+  return token && tokenPattern.test(token) ? token : null;
 }
 
 export async function createSession(
@@ -50,10 +61,8 @@ export async function createSession(
 }
 
 export async function requireSession(tx: Prisma.TransactionClient, request: Request, circleId: string, role: Role) {
-  const name = `${sessionCookieName(role, circleId)}=`;
-  const cookie = request.headers.get("cookie")?.split(";").find((entry) => entry.trimStart().startsWith(name));
-  const token = cookie?.trimStart().slice(name.length);
-  if (!token || !tokenPattern.test(token)) throw new ApiError("UNAUTHORIZED");
+  const token = sessionToken(request, sessionCookieName(role, circleId));
+  if (!token) throw new ApiError("UNAUTHORIZED");
 
   const access = await tx.access.findUnique({
     where: { tokenHash: hashToken(token), circleId, role, revokedAt: null, expiresAt: { gt: new Date() } },
@@ -63,12 +72,14 @@ export async function requireSession(tx: Prisma.TransactionClient, request: Requ
   return access.participantId;
 }
 
-export async function rateLimit(request: Request, operation: "create" | "accept") {
+const requestLimits = { create: 20, accept: 120, register: 10, login: 30, "login-account": 8 };
+
+export async function rateLimit(request: Request, operation: keyof typeof requestLimits, username?: string) {
   // Render Cloudflare public ingress validates CF-Connecting-IP. Local callers share a bucket.
   const renderIp = process.env.RENDER === "true" ? request.headers.get("cf-connecting-ip") : null;
   const client = renderIp && isIP(renderIp) ? renderIp : "shared";
-  const key = hashToken(`${operation}:${client}`);
-  const limit = operation === "create" ? 20 : 120;
+  const key = hashToken(username ? `${operation}:${client}:${username}` : `${operation}:${client}`);
+  const limit = requestLimits[operation];
   const now = new Date();
   const expiresAt = new Date(now.getTime() + hour);
   const count = await database().$executeRaw`

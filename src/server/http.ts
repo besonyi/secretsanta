@@ -1,8 +1,9 @@
 import { z } from "zod";
-import { limits, type ApiResult, type ErrorCode } from "@/contracts/santa";
+import { limits, organizerCredentials, type ApiResult, type ErrorCode } from "@/contracts/santa";
+import { loginOrganizer, logoutOrganizer, registerOrganizer } from "./accounts";
 import {
   acceptInvitation, createCircle, drawCircle, getOrganizer, getParticipant,
-  issueInvitation, revokeInvitation, updateExclusions, updateWish,
+  issueInvitation, listCircles, revokeInvitation, updateExclusions, updateWish,
 } from "./circles";
 import { ApiError } from "./errors";
 import { rateLimit, requireOrigin, tokenPattern } from "./security";
@@ -15,9 +16,8 @@ const httpStatus: Record<ErrorCode, number> = {
   INVALID_INPUT: 400, FORBIDDEN: 403, UNAUTHORIZED: 401, NOT_FOUND: 404, INVALID_TOKEN: 404,
   EXPIRED_TOKEN: 410, TOKEN_USED: 409, RATE_LIMITED: 429, ALREADY_DRAWN: 409,
   PENDING_INVITATIONS: 409, TOO_FEW_PARTICIPANTS: 409, NO_MATCH: 409, INTERNAL_ERROR: 500,
-  PARTICIPANT_LIMIT: 409,
+  PARTICIPANT_LIMIT: 409, INVALID_CREDENTIALS: 401, USERNAME_TAKEN: 409,
 };
-const maxBodyBytes = 1_200_000;
 
 async function reply<T>(action: () => Promise<{ data: T; cookie?: string }>) {
   try {
@@ -34,7 +34,7 @@ async function reply<T>(action: () => Promise<{ data: T; cookie?: string }>) {
   }
 }
 
-async function body<T>(request: Request, schema: z.ZodType<T>) {
+async function body<T>(request: Request, schema: z.ZodType<T>, maxBodyBytes = 1_200_000) {
   const mime = request.headers.get("content-type")?.split(";", 1)[0].trim().toLowerCase();
   if (mime !== "application/json" || !request.body) throw new ApiError("INVALID_INPUT");
 
@@ -81,13 +81,49 @@ const exclusions = z.strictObject({
     .max(limits.participants * (limits.participants - 1)),
 });
 const empty = z.strictObject({});
+const drawInput = z.strictObject({ closePending: z.boolean().optional() });
+const credentials = z.strictObject({
+  username: z.string().trim().min(organizerCredentials.usernameMin).max(organizerCredentials.usernameMax)
+    .regex(/^[a-zA-Z0-9_.-]+$/).toLowerCase(),
+  password: z.string().min(organizerCredentials.passwordMin).max(organizerCredentials.passwordMax),
+});
+
+export function postOrganizerRegistration(request: Request) {
+  return reply(async () => {
+    requireOrigin(request);
+    await rateLimit(request, "register");
+    return registerOrganizer(request, await body(request, credentials, 2_048));
+  });
+}
+
+export function postOrganizerLogin(request: Request) {
+  return reply(async () => {
+    requireOrigin(request);
+    await rateLimit(request, "login");
+    const input = await body(request, credentials, 2_048);
+    await rateLimit(request, "login-account", input.username);
+    return loginOrganizer(request, input);
+  });
+}
+
+export function postOrganizerLogout(request: Request) {
+  return reply(async () => {
+    requireOrigin(request);
+    await body(request, empty, 2_048);
+    return logoutOrganizer(request);
+  });
+}
+
+export function readCircles(request: Request) {
+  return reply(async () => ({ data: await listCircles(request) }));
+}
 
 export function postCircle(request: Request) {
   return reply(async () => {
     requireOrigin(request);
     await rateLimit(request, "create");
     const input = await body(request, title);
-    return createCircle(input.title);
+    return { data: await createCircle(request, input.title) };
   });
 }
 
@@ -127,6 +163,6 @@ export const putExclusions = circleRoute(async (request, circleId) =>
   updateExclusions(request, circleId, (await body(request, exclusions)).exclusions),
 );
 export const postDraw = circleRoute(async (request, circleId) => {
-  await body(request, empty);
-  return drawCircle(request, circleId);
+  const { closePending } = await body(request, drawInput, 2_048);
+  return drawCircle(request, circleId, closePending);
 });

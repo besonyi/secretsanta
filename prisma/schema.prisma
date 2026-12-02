@@ -26,8 +26,29 @@ model Circle {
   id           String        @id @default(uuid()) @db.Uuid
   title        String        @db.VarChar(100)
   status       CircleStatus  @default(OPEN)
+  organizerId  String?       @db.Uuid
+  organizer    OrganizerAccount? @relation(fields: [organizerId], references: [id], onDelete: Restrict)
   participants Participant[]
   accesses     Access[]
+
+  @@index([organizerId])
+}
+
+model OrganizerAccount {
+  id           String             @id @default(uuid()) @db.Uuid
+  username     String             @unique @db.VarChar(32)
+  passwordHash String             @db.VarChar(97)
+  circles      Circle[]
+  sessions     OrganizerSession[]
+}
+
+model OrganizerSession {
+  tokenHash   String           @id @db.Char(64)
+  organizerId String          @db.Uuid
+  organizer   OrganizerAccount @relation(fields: [organizerId], references: [id], onDelete: Cascade)
+  expiresAt   DateTime
+
+  @@index([organizerId])
 }
 
 model Participant {
