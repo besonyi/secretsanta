@@ -1,6 +1,10 @@
 import type { NextConfig } from "next";
 
 const config: NextConfig = {
+  agentRules: false,
+  async redirects() {
+    return [{ source: "/", destination: "/ru", permanent: false }];
+  },
   poweredByHeader: false,
   async headers() {
     return [{
