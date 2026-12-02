@@ -1,0 +1,132 @@
+import { z } from "zod";
+import { limits, type ApiResult, type ErrorCode } from "@/contracts/santa";
+import {
+  acceptInvitation, createCircle, drawCircle, getOrganizer, getParticipant,
+  issueInvitation, revokeInvitation, updateExclusions, updateWish,
+} from "./circles";
+import { ApiError } from "./errors";
+import { rateLimit, requireOrigin, tokenPattern } from "./security";
+
+export const privateHeaders = {
+  "Cache-Control": "private, no-store, max-age=0",
+  "Referrer-Policy": "no-referrer",
+};
+const httpStatus: Record<ErrorCode, number> = {
+  INVALID_INPUT: 400, FORBIDDEN: 403, UNAUTHORIZED: 401, NOT_FOUND: 404, INVALID_TOKEN: 404,
+  EXPIRED_TOKEN: 410, TOKEN_USED: 409, RATE_LIMITED: 429, ALREADY_DRAWN: 409,
+  PENDING_INVITATIONS: 409, TOO_FEW_PARTICIPANTS: 409, NO_MATCH: 409, INTERNAL_ERROR: 500,
+  PARTICIPANT_LIMIT: 409,
+};
+const maxBodyBytes = 1_200_000;
+
+async function reply<T>(action: () => Promise<{ data: T; cookie?: string }>) {
+  try {
+    const { data, cookie } = await action();
+    return Response.json({ ok: true, data } satisfies ApiResult<T>, {
+      headers: cookie ? { ...privateHeaders, "Set-Cookie": cookie } : privateHeaders,
+    });
+  } catch (error) {
+    const code = error instanceof ApiError ? error.code : "INTERNAL_ERROR";
+    if (code === "INTERNAL_ERROR") console.error("SantaCircle API operation failed");
+    return Response.json({ ok: false, error: { code } } satisfies ApiResult<T>, {
+      status: httpStatus[code], headers: privateHeaders,
+    });
+  }
+}
+
+async function body<T>(request: Request, schema: z.ZodType<T>) {
+  const mime = request.headers.get("content-type")?.split(";", 1)[0].trim().toLowerCase();
+  if (mime !== "application/json" || !request.body) throw new ApiError("INVALID_INPUT");
+
+  let input: unknown;
+  try {
+    if (Number(request.headers.get("content-length")) > maxBodyBytes) throw new ApiError("INVALID_INPUT");
+
+    const reader = request.body.getReader();
+    const decoder = new TextDecoder("utf-8", { fatal: true });
+    let size = 0;
+    let json = "";
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        size += value.byteLength;
+        if (size > maxBodyBytes) throw new ApiError("INVALID_INPUT");
+        json += decoder.decode(value, { stream: true });
+      }
+      input = JSON.parse(json + decoder.decode());
+    } catch (error) {
+      void reader.cancel().catch(() => {});
+      throw error;
+    } finally {
+      reader.releaseLock();
+    }
+  } catch {
+    throw new ApiError("INVALID_INPUT");
+  }
+  const parsed = schema.safeParse(input);
+  if (!parsed.success) throw new ApiError("INVALID_INPUT");
+  return parsed.data;
+}
+
+const requiredText = (max: number) => z.string().trim().min(1).max(max).refine((value) => !value.includes("\0"));
+const id = z.uuid();
+const title = z.strictObject({ title: requiredText(limits.title) });
+const name = z.strictObject({ name: requiredText(limits.name) });
+const invite = name.extend({ token: z.string() });
+const revoke = z.strictObject({ participantId: id });
+const wish = z.strictObject({ wish: z.string().max(limits.wish).refine((value) => !value.includes("\0")) });
+const exclusions = z.strictObject({
+  exclusions: z.array(z.strictObject({ giverId: id, recipientId: id }))
+    .max(limits.participants * (limits.participants - 1)),
+});
+const empty = z.strictObject({});
+
+export function postCircle(request: Request) {
+  return reply(async () => {
+    requireOrigin(request);
+    await rateLimit(request, "create");
+    const input = await body(request, title);
+    return createCircle(input.title);
+  });
+}
+
+export function postAcceptance(request: Request) {
+  return reply(async () => {
+    requireOrigin(request);
+    await rateLimit(request, "accept");
+    const input = await body(request, invite);
+    if (!tokenPattern.test(input.token)) throw new ApiError("INVALID_TOKEN");
+    return acceptInvitation(input.token, input.name);
+  });
+}
+
+export type CircleContext = { params: Promise<{ circleId: string }> };
+
+function circleRoute<T>(action: (request: Request, circleId: string) => Promise<T>) {
+  return (request: Request, context: CircleContext) => reply(async () => {
+    if (request.method !== "GET" && request.method !== "HEAD") requireOrigin(request);
+    const { circleId } = await context.params;
+    if (!id.safeParse(circleId).success) throw new ApiError("NOT_FOUND");
+    return { data: await action(request, circleId) };
+  });
+}
+
+export const readOrganizer = circleRoute(getOrganizer);
+export const readParticipant = circleRoute(getParticipant);
+export const postInvitation = circleRoute(async (request, circleId) =>
+  issueInvitation(request, circleId, (await body(request, name)).name),
+);
+export const postRevocation = circleRoute(async (request, circleId) =>
+  revokeInvitation(request, circleId, (await body(request, revoke)).participantId),
+);
+export const patchWish = circleRoute(async (request, circleId) =>
+  updateWish(request, circleId, (await body(request, wish)).wish),
+);
+export const putExclusions = circleRoute(async (request, circleId) =>
+  updateExclusions(request, circleId, (await body(request, exclusions)).exclusions),
+);
+export const postDraw = circleRoute(async (request, circleId) => {
+  await body(request, empty);
+  return drawCircle(request, circleId);
+});

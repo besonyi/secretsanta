@@ -1,0 +1,102 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum CircleStatus {
+  OPEN
+  DRAWN
+}
+
+enum InvitationStatus {
+  PENDING
+  ACCEPTED
+  REVOKED
+}
+
+enum AccessRole {
+  organizer
+  participant
+}
+
+model Circle {
+  id           String        @id @default(uuid()) @db.Uuid
+  title        String        @db.VarChar(100)
+  status       CircleStatus  @default(OPEN)
+  participants Participant[]
+  accesses     Access[]
+}
+
+model Participant {
+  id                    String      @default(uuid()) @db.Uuid
+  circleId              String      @db.Uuid
+  circle                Circle      @relation(fields: [circleId], references: [id], onDelete: Cascade)
+  name                  String      @db.VarChar(80)
+  wish                  String      @default("") @db.VarChar(1000)
+  createdAt             DateTime    @default(now())
+  invitation            Invitation?
+  accesses              Access[]
+  exclusionsAsGiver     Exclusion[] @relation("ExcludedGiver")
+  exclusionsAsRecipient Exclusion[] @relation("ExcludedRecipient")
+  assignmentAsGiver     Assignment? @relation("AssignedGiver")
+  assignmentAsRecipient Assignment? @relation("AssignedRecipient")
+
+  @@id([circleId, id])
+}
+
+model Invitation {
+  tokenHash     String           @id @db.Char(64)
+  circleId      String           @db.Uuid
+  participantId String           @db.Uuid
+  participant   Participant      @relation(fields: [circleId, participantId], references: [circleId, id], onDelete: Cascade)
+  status        InvitationStatus @default(PENDING)
+  expiresAt     DateTime
+
+  @@unique([circleId, participantId])
+}
+
+model Access {
+  tokenHash     String       @id @db.Char(64)
+  circleId      String       @db.Uuid
+  circle        Circle       @relation(fields: [circleId], references: [id], onDelete: Cascade)
+  role          AccessRole
+  participantId String?      @db.Uuid
+  participant   Participant? @relation(fields: [circleId, participantId], references: [circleId, id], onDelete: Cascade)
+  expiresAt     DateTime
+  revokedAt     DateTime?
+
+  @@index([circleId, participantId])
+}
+
+model Exclusion {
+  circleId    String      @db.Uuid
+  giverId     String      @db.Uuid
+  recipientId String      @db.Uuid
+  giver       Participant @relation("ExcludedGiver", fields: [circleId, giverId], references: [circleId, id], onDelete: Cascade)
+  recipient   Participant @relation("ExcludedRecipient", fields: [circleId, recipientId], references: [circleId, id], onDelete: Cascade)
+
+  @@id([circleId, giverId, recipientId])
+  @@index([circleId, recipientId])
+}
+
+model Assignment {
+  circleId    String      @db.Uuid
+  giverId     String      @db.Uuid
+  recipientId String      @db.Uuid
+  giver       Participant @relation("AssignedGiver", fields: [circleId, giverId], references: [circleId, id], onDelete: Cascade)
+  recipient   Participant @relation("AssignedRecipient", fields: [circleId, recipientId], references: [circleId, id], onDelete: Cascade)
+
+  @@id([circleId, giverId])
+  @@unique([circleId, recipientId])
+}
+
+model RateLimit {
+  key       String   @id @db.Char(64)
+  count     Int
+  expiresAt DateTime
+
+  @@index([expiresAt])
+}
