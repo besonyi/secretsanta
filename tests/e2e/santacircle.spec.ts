@@ -1,12 +1,28 @@
-import { expect, test } from "@playwright/test";
+import { randomUUID } from "node:crypto";
+import { expect, test, type Page } from "@playwright/test";
 import { endpoints } from "../../src/contracts/santa";
 
-test("organizer draws privately and a participant sees their result at 360 px", async ({ page, browser }) => {
+async function registerOrganizer(page: Page) {
+  const credentials = { username: `santa-${randomUUID().slice(0, 12)}`, password: "test only winter password" };
   await page.goto("/en");
-  const origin = new URL(page.url()).origin;
-  await page.getByLabel("Circle name").fill("Winter circle");
+  await page.getByRole("button", { name: "Create account", exact: true }).click();
+  await page.getByLabel("Username").fill(credentials.username);
+  await page.getByLabel("Password", { exact: true }).fill(credentials.password);
+  await page.getByRole("button", { name: "Register", exact: true }).click();
+  await expect(page).toHaveURL(/\/en\/organizer$/);
+  return credentials;
+}
+
+async function createCircle(page: Page, title: string) {
+  await page.getByLabel("Circle name").fill(title);
   await page.getByRole("button", { name: "Create circle" }).click();
   await expect(page).toHaveURL(/\/en\/organizer\/[^/]+$/);
+}
+
+test("organizer draws privately and a participant sees their result at 360 px", async ({ page, browser }) => {
+  await registerOrganizer(page);
+  const origin = new URL(page.url()).origin;
+  await createCircle(page, "Winter circle");
   const circleId = new URL(page.url()).pathname.split("/").at(-1)!;
 
   const participants = [
@@ -28,7 +44,7 @@ test("organizer draws privately and a participant sees their result at 360 px", 
 
       const input = page.getByLabel("Invitation link");
       await expect(input).not.toHaveValue(previousLink);
-      await expect(page.getByRole("button", { name: "Run draw" })).toBeDisabled();
+      if (index < 2) await expect(page.getByRole("button", { name: "Run draw" })).toBeDisabled();
       const link = new URL(await input.inputValue());
       previousLink = link.href;
       expect(link.origin).toBe(origin);
@@ -76,11 +92,19 @@ test("organizer draws privately and a participant sees their result at 360 px", 
     await page.getByRole("button", { name: "Add exclusion" }).click();
     expect(await (await exclusionSaved).json()).toEqual({ ok: true, data: null });
 
+    await page.getByLabel("Participant name").fill("Later guest");
+    await page.getByRole("button", { name: "Create invitation" }).click();
+    await expect(page.getByRole("listitem").filter({ hasText: "Later guest" })).toBeVisible();
+    const pendingInput = page.getByLabel("Invitation link");
+    await expect(pendingInput).not.toHaveValue(previousLink);
+    const pendingLink = new URL(await pendingInput.inputValue());
+    await page.getByRole("button", { name: "Run draw", exact: true }).click();
+    await expect(page.getByText("Draw complete", { exact: true })).toHaveCount(0);
     const drawn = page.waitForResponse(
       (response) => response.request().method() === "POST" &&
         new URL(response.url()).pathname === endpoints.draw.path(circleId),
     );
-    await page.getByRole("button", { name: "Run draw" }).click();
+    await page.getByRole("button", { name: "Close pending invitations and run draw" }).click();
     expect(await (await drawn).json()).toEqual({ ok: true, data: null });
 
     await expect(page.getByText("Draw complete", { exact: true })).toBeVisible();
@@ -98,11 +122,18 @@ test("organizer draws privately and a participant sees their result at 360 px", 
       data: {
         circle: { id: circleId, title: "Winter circle", status: "DRAWN" },
         exclusions: [{ giverId: expect.any(String), recipientId: expect.any(String) }],
-        participants: expect.arrayContaining(participants.map(({ name }) => ({
-          id: expect.any(String), name, invitationStatus: "ACCEPTED",
-        }))),
+        participants: expect.arrayContaining([
+          ...participants.map(({ name }) => ({ id: expect.any(String), name, invitationStatus: "ACCEPTED" })),
+          { id: expect.any(String), name: "Later guest", invitationStatus: "REVOKED" },
+        ]),
       },
     });
+
+    const lateAcceptance = await contexts[0].request.post(endpoints.acceptInvitation.path(), {
+      headers: { origin },
+      data: { name: "Later guest", token: pendingLink.hash.slice(1) },
+    });
+    expect(await lateAcceptance.json()).toEqual({ ok: false, error: { code: "INVALID_TOKEN" } });
 
     const roleDenied = await contexts[0].request.get(endpoints.organizer.path(circleId));
     expect(roleDenied.ok()).toBeFalsy();
@@ -129,26 +160,55 @@ test("organizer draws privately and a participant sees their result at 360 px", 
   }
 });
 
+test("a new organizer session can reopen all circles and retained participants", async ({ page, browser }) => {
+  const credentials = await registerOrganizer(page);
+  const origin = new URL(page.url()).origin;
+  await createCircle(page, "First circle");
+  await page.getByLabel("Participant name").fill("Future participant");
+  await page.getByRole("button", { name: "Create invitation" }).click();
+  await expect(page.getByRole("listitem").filter({ hasText: "Future participant" })).toBeVisible();
+  await page.getByRole("link", { name: "Back to circles" }).click();
+  await createCircle(page, "Second circle");
+  await page.getByRole("link", { name: "Back to circles" }).click();
+  await page.getByRole("button", { name: "Log out" }).click();
+  await expect(page).toHaveURL(/\/en$/);
+  expect((await page.request.get(endpoints.listCircles.path())).status()).toBe(401);
+
+  const freshSession = await browser.newContext({ baseURL: origin });
+  try {
+    const signedIn = await freshSession.newPage();
+    await signedIn.goto("/en");
+    await signedIn.getByLabel("Username").fill(credentials.username);
+    await signedIn.getByLabel("Password", { exact: true }).fill(credentials.password);
+    await signedIn.getByRole("button", { name: "Log in", exact: true }).click();
+    await expect(signedIn.getByRole("heading", { name: "Your circles" })).toBeVisible();
+    await expect(signedIn.getByRole("link", { name: /Second circle/ })).toBeVisible();
+    await signedIn.getByRole("link", { name: /First circle/ }).click();
+    await expect(signedIn.getByRole("listitem").filter({ hasText: "Future participant" })).toBeVisible();
+  } finally {
+    await freshSession.close();
+  }
+});
+
 test("language switch, visible keyboard focus, and invalid invitation", async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 800 });
   await page.goto("/");
   await expect(page.locator("html")).toHaveAttribute("lang", "ru");
-  await expect(page.getByLabel("Название круга")).toBeVisible();
+  await expect(page.getByLabel("Имя пользователя")).toBeVisible();
   await page.getByRole("link", { name: "Română" }).click();
   await expect(page).toHaveURL(/\/ro\/?$/);
   await expect(page.locator("html")).toHaveAttribute("lang", "ro");
-  await expect(page.getByLabel("Numele cercului")).toBeVisible();
+  await expect(page.getByLabel("Nume de utilizator")).toBeVisible();
   await page.getByRole("link", { name: "English" }).click();
   await expect(page).toHaveURL(/\/en\/?$/);
   await expect(page.locator("html")).toHaveAttribute("lang", "en");
 
-  const input = page.getByLabel("Circle name");
-  await input.fill("Keyboard test");
+  const input = page.getByLabel("Username");
   await input.focus();
   await page.keyboard.press("Tab");
-  const create = page.getByRole("button", { name: "Create circle" });
-  await expect(create).toBeFocused();
-  expect(await create.evaluate((element) => {
+  const password = page.getByLabel("Password", { exact: true });
+  await expect(password).toBeFocused();
+  expect(await password.evaluate((element) => {
     const style = getComputedStyle(element);
     return element.matches(":focus-visible") &&
       ((style.outlineStyle !== "none" && parseFloat(style.outlineWidth) > 0) || style.boxShadow !== "none");
