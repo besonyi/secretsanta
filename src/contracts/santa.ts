@@ -26,7 +26,7 @@ export const errorCodes = [
   "EXPIRED_TOKEN", "TOKEN_USED", "RATE_LIMITED", "ALREADY_DRAWN",
   "PENDING_INVITATIONS", "TOO_FEW_PARTICIPANTS", "NO_MATCH", "INTERNAL_ERROR",
   "PARTICIPANT_LIMIT",
-  "INVALID_CREDENTIALS", "USERNAME_TAKEN",
+  "INVALID_CREDENTIALS", "USERNAME_TAKEN", "ACCOUNT_ALREADY_PARTICIPATES",
 ] as const;
 export type ErrorCode = (typeof errorCodes)[number];
 export type ApiResult<T> = { ok: true; data: T } | { ok: false; error: { code: ErrorCode } };
@@ -36,6 +36,7 @@ export type Operations = {
   loginOrganizer: { input: OrganizerCredentials; output: null };
   logoutOrganizer: { input: Record<string, never>; output: null };
   listCircles: { input: undefined; output: OrganizerCircles };
+  listParticipantCircles: { input: undefined; output: OrganizerCircles };
   createCircle: { input: { title: string }; output: { circleId: string } };
   acceptInvitation: { input: { token: string; name: string }; output: { circleId: string } };
   organizer: { input: undefined; output: OrganizerView };
@@ -54,6 +55,7 @@ export const endpoints = {
   loginOrganizer: { method: "POST", path: () => "/api/organizer/login" },
   logoutOrganizer: { method: "POST", path: () => "/api/organizer/logout" },
   listCircles: { method: "GET", path: () => "/api/circles" },
+  listParticipantCircles: { method: "GET", path: () => "/api/participant/circles" },
   createCircle: { method: "POST", path: () => "/api/circles" },
   acceptInvitation: { method: "POST", path: () => "/api/invitations/accept" },
   organizer: { method: "GET", path: (id: string) => `${circlePath(id)}/organizer` },
