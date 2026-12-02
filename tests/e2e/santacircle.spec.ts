@@ -158,5 +158,5 @@ test("language switch, visible keyboard focus, and invalid invitation", async ({
   await expect(page).toHaveURL(/\/en\/invite$/);
   await page.getByLabel("Your name").fill("Invalid invitation");
   await page.getByRole("button", { name: "Accept invitation" }).click();
-  await expect(page.getByRole("alert")).toHaveText("This invitation link is invalid.");
+  await expect(page.locator("main").getByRole("alert")).toHaveText("This invitation link is invalid.");
 });
