@@ -115,6 +115,11 @@ async function issueToken(id: string, cookie: string, name: string) {
   return data(result).token;
 }
 
+async function issueUniversalToken(id: string, cookie: string) {
+  const { result } = await run("issueInvitation", id, {}, { cookie });
+  return data(result).token;
+}
+
 async function legacyParticipant(id: string, organizerCookie: string, name: string) {
   const token = await issueToken(id, organizerCookie, name);
   const invite = await database().invitation.update({
@@ -194,6 +199,26 @@ describe.skipIf(!testDatabaseUrl)("SantaCircle PostgreSQL API", () => {
 
     expect(data((await run("logoutOrganizer", "", {}, { cookie: freshCookie })).result)).toBeNull();
     expectError((await run("participant", id, undefined, { cookie: freshCookie })).result, "UNAUTHORIZED");
+  });
+
+  it("lets multiple accounts join through one reusable invitation link", async () => {
+    const { id, cookie } = await circle();
+    const token = await issueUniversalToken(id, cookie);
+    const first = await account();
+    const second = await account();
+
+    expect(data((await run("acceptInvitation", "", { token, name: "Shared First" }, { cookie: first.cookie })).result))
+      .toEqual({ circleId: id });
+    expect(data((await run("acceptInvitation", "", { token, name: "Shared Second" }, { cookie: second.cookie })).result))
+      .toEqual({ circleId: id });
+    expectError((await run("acceptInvitation", "", { token, name: "Duplicate" }, { cookie: first.cookie })).result,
+      "ACCOUNT_ALREADY_PARTICIPATES");
+
+    expect(data((await run("organizer", id, undefined, { cookie })).result).participants)
+      .toEqual(expect.arrayContaining([
+        { id: expect.any(String), name: "Shared First", invitationStatus: "ACCEPTED" },
+        { id: expect.any(String), name: "Shared Second", invitationStatus: "ACCEPTED" },
+      ]));
   });
 
   it("answers health against the migrated database and rejects foreign or missing origins", async () => {
