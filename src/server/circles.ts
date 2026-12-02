@@ -5,7 +5,7 @@ import { draw } from "@/domain/draw";
 import { findAccount, requireOrganizerAccount } from "./accounts";
 import { database } from "./db";
 import { ApiError } from "./errors";
-import { createSession, hashToken, inviteLifetime, newToken, requireSession } from "./security";
+import { hashToken, inviteLifetime, newToken, requireSession } from "./security";
 
 const circleFields = { id: true, title: true, status: true } as const;
 const exclusionFields = { giverId: true, recipientId: true } as const;
@@ -67,6 +67,7 @@ export async function listParticipantCircles(request: Request): Promise<Organize
 export function acceptInvitation(request: Request, token: string, name: string) {
   const tokenHash = hashToken(token);
   return database().$transaction(async (tx) => {
+    const account = await requireOrganizerAccount(tx, request);
     const lookup = await tx.invitation.findUnique({
       where: { tokenHash }, select: { circleId: true },
     });
@@ -83,18 +84,16 @@ export function acceptInvitation(request: Request, token: string, name: string) 
     if (invitation.expiresAt <= new Date()) throw new ApiError("EXPIRED_TOKEN");
     if (circleStatus === "DRAWN") throw new ApiError("ALREADY_DRAWN");
 
-    const account = await findAccount(tx, request);
-    if (account && await tx.participant.findUnique({
+    if (await tx.participant.findUnique({
       where: { circleId_accountId: { circleId, accountId: account.id } }, select: { id: true },
     })) throw new ApiError("ACCOUNT_ALREADY_PARTICIPATES");
 
     const { participantId } = invitation;
     await tx.invitation.update({ where: { tokenHash }, data: { status: "ACCEPTED" } });
     await tx.participant.update({
-      where: { circleId_id: { circleId, id: participantId } }, data: { name, accountId: account?.id ?? null },
+      where: { circleId_id: { circleId, id: participantId } }, data: { name, accountId: account.id },
     });
-    const cookie = account ? undefined : await createSession(tx, circleId, "participant", participantId);
-    return { data: { circleId }, cookie };
+    return { data: { circleId } };
   });
 }
 

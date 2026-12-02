@@ -9,7 +9,6 @@ const hour = 60 * 60 * 1000;
 const day = 24 * hour;
 export const tokenPattern = /^[A-Za-z0-9_-]{43}$/;
 export const inviteLifetime = 7 * day;
-const sessionLifetime = 180 * day;
 
 export const newToken = () => randomBytes(32).toString("base64url");
 export const hashToken = (token: string) => createHash("sha256").update(token).digest("hex");
@@ -28,10 +27,6 @@ export function sessionCookieName(role: Role, circleId: string) {
   return `${prefix}sc_${role}_${circleId}`;
 }
 
-export function sessionCookie(role: Role, circleId: string, token: string) {
-  return privateCookie(sessionCookieName(role, circleId), token, sessionLifetime);
-}
-
 export function privateCookie(name: string, token: string, lifetime: number) {
   const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
   return `${name}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${lifetime / 1000}${secure}`;
@@ -42,22 +37,6 @@ export function sessionToken(request: Request, cookieName: string) {
   const entry = request.headers.get("cookie")?.split(";").find((value) => value.trimStart().startsWith(prefix));
   const token = entry?.trimStart().slice(prefix.length);
   return token && tokenPattern.test(token) ? token : null;
-}
-
-export async function createSession(
-  tx: Prisma.TransactionClient,
-  circleId: string,
-  role: Role,
-  participantId?: string,
-) {
-  const token = newToken();
-  await tx.access.create({
-    data: {
-      circleId, role, participantId, tokenHash: hashToken(token),
-      expiresAt: new Date(Date.now() + sessionLifetime),
-    },
-  });
-  return sessionCookie(role, circleId, token);
 }
 
 export async function requireSession(tx: Prisma.TransactionClient, request: Request, circleId: string, role: Role) {

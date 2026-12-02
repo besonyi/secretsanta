@@ -32,9 +32,10 @@ const clientIp = `2001:db8::${randomBytes(2).toString("hex")}:${randomBytes(2).t
 const rateKeys = ["create", "accept", "register", "login"].map((operation) => hashToken(`${operation}:${clientIp}`));
 const password = "test-organizer-password";
 let ownerCookie: string;
+const guestCookies: string[] = [];
 type Op = keyof Operations;
 type Context = Parameters<typeof organizer>[1];
-type CookieOptions = { cookie?: string; origin?: string };
+type CookieOptions = { cookie?: string; origin?: string; ip?: string };
 type Handler = (request: Request, context: Context) => Promise<Response>;
 
 const handlers: Record<Op, Handler> = {
@@ -63,7 +64,7 @@ async function run<O extends Op>(
   const { method, path } = endpoints[op];
   const headers = new Headers({
     "content-type": "application/json",
-    "cf-connecting-ip": clientIp,
+    "cf-connecting-ip": options.ip ?? clientIp,
     origin: options.origin ?? origin,
   });
   if (options.cookie) headers.set("cookie", options.cookie);
@@ -90,10 +91,12 @@ function expectError(result: ApiResult<unknown>, code: ErrorCode) {
 
 async function account(legacyCookie?: string) {
   const username = `test-${randomBytes(6).toString("hex")}`;
+  const ip = `${clientIp}:${usernames.length.toString(16)}`;
   usernames.push(username);
+  rateKeys.push(hashToken(`register:${ip}`));
   rateKeys.push(hashToken(`login-account:${clientIp}:${username}`));
   const { result, response } = await run(
-    "registerOrganizer", "", { username: username.toUpperCase(), password }, { cookie: legacyCookie },
+    "registerOrganizer", "", { username: username.toUpperCase(), password }, { cookie: legacyCookie, ip },
   );
   expect(data(result)).toBeNull();
   expect(response.headers.get("set-cookie")).toMatch(/; HttpOnly; SameSite=Lax;/);
@@ -112,17 +115,29 @@ async function issueToken(id: string, cookie: string, name: string) {
   return data(result).token;
 }
 
-async function joinCircle(id: string, cookie: string, name: string) {
-  const token = await issueToken(id, cookie, name);
-  const response = await run("acceptInvitation", "", { token, name });
-  expect(data(response.result).circleId).toBe(id);
-  return { name, cookie: cookieFrom(response.response) };
+async function legacyParticipant(id: string, organizerCookie: string, name: string) {
+  const token = await issueToken(id, organizerCookie, name);
+  const invite = await database().invitation.update({
+    where: { tokenHash: hashToken(token) }, data: { status: "ACCEPTED" },
+  });
+  const session = newToken();
+  await database().access.create({
+    data: { circleId: id, participantId: invite.participantId, role: "participant",
+      tokenHash: hashToken(session), expiresAt: new Date(Date.now() + 60_000) },
+  });
+  return { name, cookie: `${sessionCookieName("participant", id)}=${session}` };
 }
 
 async function acceptedCircle(names: string[]) {
   const { id, cookie } = await circle();
   const guests = [];
-  for (const name of names) guests.push(await joinCircle(id, cookie, name));
+  for (const [index, name] of names.entries()) {
+    const token = await issueToken(id, cookie, name);
+    const guestCookie = guestCookies[index];
+    expect(data((await run("acceptInvitation", "", { token, name }, { cookie: guestCookie })).result))
+      .toEqual({ circleId: id });
+    guests.push({ name, cookie: guestCookie });
+  }
   return { id, cookie, guests };
 }
 
@@ -132,6 +147,7 @@ describe.skipIf(!testDatabaseUrl)("SantaCircle PostgreSQL API", () => {
     vi.stubEnv("APP_ORIGIN", origin);
     vi.stubEnv("RENDER", "true");
     ownerCookie = (await account()).cookie;
+    for (let i = 0; i < 3; i++) guestCookies.push((await account()).cookie);
   });
 
   afterAll(async () => {
@@ -147,7 +163,7 @@ describe.skipIf(!testDatabaseUrl)("SantaCircle PostgreSQL API", () => {
 
   it("links guest and signed-in participation to accounts without exposing another participant's result", async () => {
     const { id, cookie: organizerCookie } = await circle();
-    const legacyGuest = await joinCircle(id, organizerCookie, "Legacy Guest");
+    const legacyGuest = await legacyParticipant(id, organizerCookie, "Legacy Guest");
     const first = await account(legacyGuest.cookie);
     const second = await account(legacyGuest.cookie);
     expectError((await run("listParticipantCircles", "", undefined)).result, "UNAUTHORIZED");
@@ -228,7 +244,8 @@ describe.skipIf(!testDatabaseUrl)("SantaCircle PostgreSQL API", () => {
   });
 
   it("claims only legacy circles backed by matching owner cookies and preserves participant access", async () => {
-    const { id, cookie, guests: [guest] } = await acceptedCircle(["Existing guest"]);
+    const { id, cookie } = await circle();
+    const guest = await legacyParticipant(id, cookie, "Existing guest");
     expect(data((await run("updateWish", id, { wish: "Existing wish" }, { cookie: guest.cookie })).result)).toBeNull();
     await database().circle.update({ where: { id }, data: { organizerId: null } });
 
@@ -262,16 +279,20 @@ describe.skipIf(!testDatabaseUrl)("SantaCircle PostgreSQL API", () => {
     expectError((await run("organizer", id, undefined, { cookie })).result, "UNAUTHORIZED");
   });
 
-  it("validates input before redemption and grants only one session for concurrent acceptance", async () => {
+  it("requires an account and grants only one membership for concurrent acceptance", async () => {
     const { id, cookie } = await circle();
     const token = await issueToken(id, cookie, "One recipient");
     expect(await database().invitation.findUnique({ where: { tokenHash: token } })).toBeNull();
-    const badName = await run("acceptInvitation", "", { token, name: " " });
+    const anonymous = await run("acceptInvitation", "", { token, name: "Anonymous" });
+    expectError(anonymous.result, "UNAUTHORIZED");
+    expect(await database().invitation.findUnique({ where: { tokenHash: hashToken(token) } }))
+      .toMatchObject({ status: "PENDING" });
+    const badName = await run("acceptInvitation", "", { token, name: " " }, { cookie: guestCookies[0] });
     expectError(badName.result, "INVALID_INPUT");
 
     const attempts = await Promise.all([
-      run("acceptInvitation", "", { token, name: "First" }),
-      run("acceptInvitation", "", { token, name: "Second" }),
+      run("acceptInvitation", "", { token, name: "First" }, { cookie: guestCookies[0] }),
+      run("acceptInvitation", "", { token, name: "Second" }, { cookie: guestCookies[1] }),
     ]);
     expect(attempts.map(({ response }) => response.status).sort()).toEqual([200, 409]);
     const accepted = attempts.find(({ result }) => result.ok)!;
@@ -279,10 +300,10 @@ describe.skipIf(!testDatabaseUrl)("SantaCircle PostgreSQL API", () => {
     expectError(rejected.result, "TOKEN_USED");
     expect(rejected.response.headers.get("set-cookie")).toBeNull();
     expect(data(accepted.result).circleId).toBe(id);
-    expect(accepted.response.headers.get("set-cookie")).toMatch(/; HttpOnly; SameSite=Lax;/);
+    expect(accepted.response.headers.get("set-cookie")).toBeNull();
     expect(accepted.response.headers.get("cache-control")).toContain("no-store");
     expect(accepted.response.headers.get("referrer-policy")).toBe("no-referrer");
-    expect(await database().access.count({ where: { circleId: id, role: "participant" } })).toBe(1);
+    expect(await database().participant.count({ where: { circleId: id, accountId: { not: null } } })).toBe(1);
   });
 
   it("blocks expired invitations until they are revoked and removes their exclusions", async () => {
@@ -295,10 +316,10 @@ describe.skipIf(!testDatabaseUrl)("SantaCircle PostgreSQL API", () => {
     const first = view.participants.find(({ name }) => name === "First")!;
     const exclusion = { giverId: first.id, recipientId: expired.participantId };
     expect(data((await run("updateExclusions", id, { exclusions: [exclusion] }, { cookie })).result)).toBeNull();
-    expectError((await run("acceptInvitation", "", { token, name: "Pending" })).result, "EXPIRED_TOKEN");
+    expectError((await run("acceptInvitation", "", { token, name: "Pending" }, { cookie: guestCookies[2] })).result, "EXPIRED_TOKEN");
     expectError((await run("draw", id, {}, { cookie })).result, "PENDING_INVITATIONS");
     expect(data((await run("revokeInvitation", id, { participantId: expired.participantId }, { cookie })).result)).toBeNull();
-    expectError((await run("acceptInvitation", "", { token, name: "Pending" })).result, "INVALID_TOKEN");
+    expectError((await run("acceptInvitation", "", { token, name: "Pending" }, { cookie: guestCookies[2] })).result, "INVALID_TOKEN");
     expect(data((await run("organizer", id, undefined, { cookie })).result)).toMatchObject({
       exclusions: [], participants: expect.arrayContaining([expect.objectContaining({ invitationStatus: "REVOKED" })]),
     });
@@ -324,11 +345,12 @@ describe.skipIf(!testDatabaseUrl)("SantaCircle PostgreSQL API", () => {
     expect(view.exclusions).toEqual([]);
     expect(view.participants).toEqual([first, second, { ...pending, invitationStatus: "REVOKED" }]);
     expect(await database().assignment.count({ where: { circleId: id } })).toBe(2);
-    expectError((await run("acceptInvitation", "", { token, name: "Pending" })).result, "INVALID_TOKEN");
+    expectError((await run("acceptInvitation", "", { token, name: "Pending" }, { cookie: guestCookies[2] })).result, "INVALID_TOKEN");
   });
 
   it("scopes each session to its role and circle and rejects expired or revoked sessions", async () => {
-    const { id, cookie, guests: [guest] } = await acceptedCircle(["First"]);
+    const { id, cookie } = await circle();
+    const guest = await legacyParticipant(id, cookie, "First");
     const other = await circle((await account()).cookie);
     expectError((await run("organizer", id, undefined, { cookie: guest.cookie })).result, "UNAUTHORIZED");
     expectError((await run("participant", id, undefined, { cookie })).result, "UNAUTHORIZED");
@@ -450,7 +472,7 @@ describe.skipIf(!testDatabaseUrl)("SantaCircle PostgreSQL API", () => {
     const token = await issueToken(id, cookie, "Third");
     const [draw, redemption] = await Promise.all([
       run("draw", id, {}, { cookie }),
-      run("acceptInvitation", "", { token, name: "Third" }),
+      run("acceptInvitation", "", { token, name: "Third" }, { cookie: guestCookies[2] }),
     ]);
     expect(data(redemption.result).circleId).toBe(id);
     if (!draw.result.ok) {
@@ -466,14 +488,14 @@ describe.skipIf(!testDatabaseUrl)("SantaCircle PostgreSQL API", () => {
     await database().rateLimit.update({ where: { key: rateKeys[0] }, data: { count: 20, expiresAt } });
     await database().rateLimit.update({ where: { key: rateKeys[1] }, data: { count: 120, expiresAt } });
     expectError((await run("createCircle", "", { title: "Synthetic circle" }, { cookie: ownerCookie })).result, "RATE_LIMITED");
-    expectError((await run("acceptInvitation", "", { token: "a".repeat(43), name: "Guest" })).result, "RATE_LIMITED");
+    expectError((await run("acceptInvitation", "", { token: "a".repeat(43), name: "Guest" }, { cookie: guestCookies[0] })).result, "RATE_LIMITED");
     const username = usernames[0];
     const loginKey = hashToken(`login-account:${clientIp}:${username}`);
     await database().rateLimit.create({ data: { key: loginKey, count: 8, expiresAt } });
     expectError((await run("loginOrganizer", "", { username, password })).result, "RATE_LIMITED");
     await database().rateLimit.updateMany({ where: { key: { in: rateKeys } }, data: { expiresAt: new Date(0) } });
     await circle();
-    expectError((await run("acceptInvitation", "", { token: "a".repeat(43), name: "Guest" })).result, "INVALID_TOKEN");
+    expectError((await run("acceptInvitation", "", { token: "a".repeat(43), name: "Guest" }, { cookie: guestCookies[0] })).result, "INVALID_TOKEN");
     expect(data((await run("loginOrganizer", "", { username, password })).result)).toBeNull();
   });
 });
