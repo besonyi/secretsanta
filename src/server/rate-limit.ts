@@ -18,6 +18,7 @@ export const LIMITS = {
   invitePreviewPerIp: { bucket: "preview:ip", limit: 60, windowMs: 15 * MINUTE },
   acceptPerAccount: { bucket: "accept:acct", limit: 20, windowMs: 15 * MINUTE },
   acceptPerIp: { bucket: "accept:ip", limit: 40, windowMs: 15 * MINUTE },
+  joinLinkPerAccount: { bucket: "joinlink:acct", limit: 30, windowMs: 15 * MINUTE },
 } satisfies Record<string, Limit>;
 
 function prune(now: number) {

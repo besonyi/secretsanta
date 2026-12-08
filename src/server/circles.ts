@@ -11,12 +11,13 @@ import { requireMember, requireOpen, requireOrganizer, withLockedCircle } from "
 import { db } from "./db";
 import { AppError } from "./errors";
 import { LIMITS, hit } from "./rate-limit";
+import { newToken } from "./tokens";
 
 const budget = (v: string | undefined) => (v === undefined ? undefined : v === "" ? null : v);
 
 export async function listCircles(accountId: string): Promise<MyCircleSummary[]> {
   const rows = await db().participant.findMany({
-    where: { accountId, status: "JOINED" },
+    where: { accountId },
     select: { displayName: true, isOrganizer: true, circle: { select: { id: true, name: true, state: true, createdAt: true } } },
     orderBy: { circle: { createdAt: "desc" } },
   });
@@ -25,27 +26,20 @@ export async function listCircles(accountId: string): Promise<MyCircleSummary[]>
     name: r.circle.name,
     state: r.circle.state,
     isOrganizer: r.isOrganizer,
-    displayName: r.displayName ?? "",
+    displayName: r.displayName,
   }));
 }
 
-/** Creates the circle with its creator as the joined organizer participant, atomically. */
+/** Creates the circle, its active join link and its creator as the organizer participant, atomically. */
 export async function createCircle(accountId: string, input: CreateCircleRequest): Promise<{ circleId: string }> {
   if (!hit(LIMITS.createCirclePerAccount, accountId)) throw new AppError("RATE_LIMITED");
-  const now = new Date();
   const circle = await db().circle.create({
     data: {
       name: input.name,
       giftBudget: budget(input.giftBudget) ?? null,
+      joinLinkToken: newToken(),
       participants: {
-        create: {
-          status: "JOINED",
-          accountId,
-          isOrganizer: true,
-          displayName: input.displayName,
-          wishlist: input.wishlist,
-          joinedAt: now,
-        },
+        create: { accountId, isOrganizer: true, displayName: input.displayName, wishlist: input.wishlist },
       },
     },
     select: { id: true },
@@ -61,7 +55,7 @@ export function updateCircle(accountId: string, circleId: string, input: UpdateC
   });
 }
 
-/** Organizer, any state. Cascades to participants, invites, exclusions, assignments and wishlists. */
+/** Organizer, any state. Cascades to participants, restore links, exclusions, assignments and wishlists. */
 export function deleteCircle(accountId: string, circleId: string): Promise<null> {
   return withLockedCircle(accountId, circleId, "organizer", async (tx) => {
     await tx.circle.delete({ where: { id: circleId } });
@@ -81,20 +75,25 @@ export function updateMyParticipant(accountId: string, circleId: string, input: 
   });
 }
 
-/** The caller's own place and, once drawn, only their recipient's name and wishlist. */
+/**
+ * The caller's own place and, once drawn, only their recipient's name and wishlist. Never the
+ * join link token: that is the organizer's to share.
+ */
 export async function participantView(accountId: string, circleId: string): Promise<ParticipantView> {
   const me = await requireMember(accountId, circleId);
-  const [circle, mine, organizer, counts, assignment] = await Promise.all([
-    db().circle.findUniqueOrThrow({ where: { id: circleId }, select: { id: true, name: true, giftBudget: true, state: true } }),
+  const [circle, mine, organizer, participantCount, assignment] = await Promise.all([
+    db().circle.findUniqueOrThrow({
+      where: { id: circleId },
+      select: { id: true, name: true, giftBudget: true, state: true, drawnAt: true },
+    }),
     db().participant.findUniqueOrThrow({ where: { id: me.participantId }, select: { displayName: true, wishlist: true } }),
     db().participant.findFirst({ where: { circleId, isOrganizer: true }, select: { displayName: true } }),
-    db().participant.groupBy({ by: ["status"], where: { circleId }, _count: { _all: true } }),
+    db().participant.count({ where: { circleId } }),
     db().assignment.findUnique({
       where: { circleId_giverId: { circleId, giverId: me.participantId } },
       select: { recipient: { select: { displayName: true, wishlist: true } } },
     }),
   ]);
-  const count = (s: "JOINED" | "INVITED") => counts.find((c) => c.status === s)?._count._all ?? 0;
   return {
     circle: {
       id: circle.id,
@@ -102,23 +101,23 @@ export async function participantView(accountId: string, circleId: string): Prom
       giftBudget: circle.giftBudget,
       state: circle.state,
       organizerDisplayName: organizer?.displayName ?? "",
-      joinedCount: count("JOINED"),
-      invitedCount: count("INVITED"),
+      participantCount,
+      drawnAt: circle.drawnAt?.toISOString() ?? null,
     },
     me: {
       participantId: me.participantId,
-      displayName: mine.displayName ?? "",
-      wishlist: mine.wishlist ?? "",
+      displayName: mine.displayName,
+      wishlist: mine.wishlist,
       isOrganizer: me.isOrganizer,
     },
     assignment:
       circle.state === "DRAWN" && assignment
-        ? { recipientDisplayName: assignment.recipient.displayName ?? "", recipientWishlist: assignment.recipient.wishlist ?? "" }
+        ? { recipientDisplayName: assignment.recipient.displayName, recipientWishlist: assignment.recipient.wishlist }
         : null,
   };
 }
 
-/** Membership, invite status and draw readiness. Never selects wishlists or assignments. */
+/** Join link, membership, pending restore links and draw readiness. Never selects wishlists or assignments. */
 export async function organizerView(accountId: string, circleId: string): Promise<OrganizerView> {
   await requireOrganizer(accountId, circleId);
   const now = new Date();
@@ -130,15 +129,16 @@ export async function organizerView(accountId: string, circleId: string): Promis
       giftBudget: true,
       state: true,
       drawnAt: true,
+      joinLinkToken: true,
+      joinLinkActive: true,
       participants: {
-        orderBy: [{ isOrganizer: "desc" }, { createdAt: "asc" }],
+        orderBy: [{ isOrganizer: "desc" }, { createdAt: "asc" }, { id: "asc" }],
         select: {
           id: true,
-          status: true,
           isOrganizer: true,
           displayName: true,
-          inviteLabel: true,
-          invites: {
+          createdAt: true,
+          restoreLinks: {
             where: { usedAt: null, revokedAt: null },
             orderBy: { createdAt: "desc" },
             take: 1,
@@ -150,14 +150,9 @@ export async function organizerView(accountId: string, circleId: string): Promis
     },
   });
 
-  const joined = circle.participants.filter((p) => p.status === "JOINED").length;
-  const invited = circle.participants.length - joined;
   const blockers: OrganizerView["draw"]["blockers"] = [];
   if (circle.state === "DRAWN") blockers.push("CIRCLE_DRAWN");
-  else {
-    if (joined < MIN_JOINED_TO_DRAW) blockers.push("NOT_ENOUGH_PARTICIPANTS");
-    if (invited > 0) blockers.push("PENDING_INVITES");
-  }
+  else if (circle.participants.length < MIN_JOINED_TO_DRAW) blockers.push("NOT_ENOUGH_PARTICIPANTS");
 
   return {
     circle: {
@@ -167,15 +162,15 @@ export async function organizerView(accountId: string, circleId: string): Promis
       state: circle.state,
       drawnAt: circle.drawnAt?.toISOString() ?? null,
     },
+    joinLink: { token: circle.joinLinkToken, active: circle.joinLinkActive },
     participants: circle.participants.map((p) => {
-      const invite = p.invites[0];
+      const link = p.restoreLinks[0];
       return {
         id: p.id,
-        status: p.status,
         isOrganizer: p.isOrganizer,
-        displayName: p.status === "JOINED" ? p.displayName : null,
-        inviteLabel: p.inviteLabel,
-        pendingInvite: invite ? { expiresAt: invite.expiresAt.toISOString(), expired: invite.expiresAt <= now } : null,
+        displayName: p.displayName,
+        joinedAt: p.createdAt.toISOString(),
+        pendingRestore: link ? { expiresAt: link.expiresAt.toISOString(), expired: link.expiresAt <= now } : null,
       };
     }),
     exclusions: circle.exclusions,

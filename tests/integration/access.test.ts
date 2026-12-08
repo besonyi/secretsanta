@@ -21,8 +21,9 @@ describe("access across circles and roles", () => {
       await outsider.updateCircle(id, { name: "x" }),
       await outsider.deleteCircle(id),
       await outsider.updateMyParticipant(id, { wishlist: "x" }),
-      await outsider.issueInvite(id, "x"),
-      await outsider.reissueInvite(id, pid),
+      await outsider.updateJoinLink(id, { active: false }),
+      await outsider.removeParticipant(id, pid),
+      await outsider.restoreLink(id, pid),
       await outsider.addExclusion(id, a.organizer.participantId, pid),
       await outsider.draw(id),
     ]) {
@@ -35,7 +36,9 @@ describe("access across circles and roles", () => {
       await member.organizerView(id),
       await member.updateCircle(id, { name: "x" }),
       await member.deleteCircle(id),
-      await member.issueInvite(id, "x"),
+      await member.updateJoinLink(id, { replace: true }),
+      await member.removeParticipant(id, a.organizer.participantId),
+      await member.restoreLink(id, a.organizer.participantId),
       await member.addExclusion(id, a.organizer.participantId, pid),
       await member.draw(id),
     ]) {
@@ -50,7 +53,11 @@ describe("access across circles and roles", () => {
 
     // The organizer of circle A cannot reach circle B's participants through A.
     expect(errorCode(await a.organizer.client.addExclusion(id, pid, b.members[0].participantId))).toBe("NOT_FOUND");
+    expect(errorCode(await a.organizer.client.removeParticipant(id, b.members[0].participantId))).toBe("NOT_FOUND");
+    expect(errorCode(await a.organizer.client.restoreLink(id, b.members[0].participantId))).toBe("NOT_FOUND");
     expect(await db().circle.findUniqueOrThrow({ where: { id } })).toMatchObject({ name: "Office party", state: "OPEN" });
+    expect(await db().participant.count()).toBe(4);
+    expect(await db().restoreLink.count()).toBe(0);
   });
 
   it("lists each account's circles with its role", async () => {
@@ -70,15 +77,16 @@ describe("access across circles and roles", () => {
 
 describe("visibility of assignments and wishlists", () => {
   it("the organizer view never carries wishlists or assignments, before or after the draw", async () => {
-    const { circleId, organizer, all } = await setupCircle(3);
+    const { circleId, organizer, all, joinToken } = await setupCircle(3);
     const check = async () => {
       const r = await organizer.client.organizerView(circleId);
       const view = data(r);
       for (const m of all) expect(r.raw).not.toContain(m.wishlist);
       expect(r.raw).not.toMatch(/wishlist|assignment|recipientId"\s*:\s*"[^"]+"\s*,\s*"giverId/i);
-      expect(Object.keys(view).sort()).toEqual(["circle", "draw", "exclusions", "participants"]);
+      expect(Object.keys(view).sort()).toEqual(["circle", "draw", "exclusions", "joinLink", "participants"]);
+      expect(view.joinLink).toEqual({ token: joinToken, active: true });
       for (const p of view.participants) {
-        expect(Object.keys(p).sort()).toEqual(["displayName", "id", "inviteLabel", "isOrganizer", "pendingInvite", "status"]);
+        expect(Object.keys(p).sort()).toEqual(["displayName", "id", "isOrganizer", "joinedAt", "pendingRestore"]);
       }
       expect(r.headers.get("cache-control")).toBe("no-store");
       return view;
@@ -93,15 +101,24 @@ describe("visibility of assignments and wishlists", () => {
   });
 
   it("each participant sees only their own data and, once drawn, only their recipient", async () => {
-    const { circleId, all } = await setupCircle(3);
+    const { circleId, all, joinToken } = await setupCircle(3);
     for (const m of all) {
       const r = await m.client.participantView(circleId);
       const v = data(r);
       expect(v.assignment).toBeNull();
       expect(v.me.wishlist).toBe(m.wishlist);
       for (const other of all) if (other !== m) expect(r.raw).not.toContain(other.wishlist);
-      expect(r.raw).not.toContain("Label"); // invite labels are organizer-only
-      expect(v.circle).toMatchObject({ joinedCount: 4, invitedCount: 0, organizerDisplayName: "Organizer" });
+      // The join token is the organizer's to share: never in a participant view, not even the organizer's own.
+      expect(r.raw).not.toContain(joinToken);
+      expect(v.circle).toEqual({
+        id: circleId,
+        name: "Office party",
+        giftBudget: "≈ 300 MDL",
+        state: "OPEN",
+        organizerDisplayName: "Organizer",
+        participantCount: 4,
+        drawnAt: null,
+      });
     }
 
     data(await all[0].client.draw(circleId));
@@ -112,6 +129,8 @@ describe("visibility of assignments and wishlists", () => {
       const mine = rows.find((a) => a.giverId === m.participantId)!;
       const recipient = all.find((x) => x.participantId === mine.recipientId)!;
       expect(v.assignment).toEqual({ recipientDisplayName: recipient.displayName, recipientWishlist: recipient.wishlist });
+      expect(r.raw).not.toContain(joinToken);
+      expect(v.circle.drawnAt).not.toBeNull();
       for (const other of all) {
         if (other !== m && other !== recipient) expect(r.raw).not.toContain(other.wishlist);
       }
@@ -122,7 +141,7 @@ describe("visibility of assignments and wishlists", () => {
 });
 
 describe("frozen after the draw", () => {
-  it("only wishlists (and reissues) change in DRAWN", async () => {
+  it("only wishlists (and restore links) change in DRAWN", async () => {
     const { circleId, organizer, members } = await setupCircle(2);
     expect(data(await organizer.client.updateCircle(circleId, { name: "Renamed", giftBudget: "" }))).toBeNull();
     expect(await db().circle.findUniqueOrThrow({ where: { id: circleId } })).toMatchObject({ name: "Renamed", giftBudget: null });
@@ -133,7 +152,8 @@ describe("frozen after the draw", () => {
     expect(errorCode(await organizer.client.updateCircle(circleId, { name: "x" }))).toBe("CIRCLE_DRAWN");
     expect(errorCode(await m.updateMyParticipant(circleId, { displayName: "x" }))).toBe("CIRCLE_DRAWN");
     expect(errorCode(await m.updateMyParticipant(circleId, { displayName: "x", wishlist: "y" }))).toBe("CIRCLE_DRAWN");
-    expect(errorCode(await organizer.client.issueInvite(circleId, "x"))).toBe("CIRCLE_DRAWN");
+    expect(errorCode(await organizer.client.updateJoinLink(circleId, { active: false }))).toBe("CIRCLE_DRAWN");
+    expect(errorCode(await organizer.client.removeParticipant(circleId, members[1].participantId))).toBe("CIRCLE_DRAWN");
     expect(errorCode(await organizer.client.addExclusion(circleId, members[0].participantId, members[1].participantId))).toBe(
       "CIRCLE_DRAWN",
     );
@@ -142,17 +162,19 @@ describe("frozen after the draw", () => {
     );
     expect(data(await m.updateMyParticipant(circleId, { wishlist: "a new wish" }))).toBeNull();
     expect(data(await m.participantView(circleId)).me).toMatchObject({ displayName: "Renamed member", wishlist: "a new wish" });
+    expect(data(await organizer.client.restoreLink(circleId, members[1].participantId)).participantId).toBe(members[1].participantId);
   });
 
   it("the organizer can delete the circle in any state; everything cascades", async () => {
-    const { circleId, organizer, members } = await setupCircle(2, 1);
+    const { circleId, organizer, members } = await setupCircle(2);
     data(await organizer.client.addExclusion(circleId, members[0].participantId, members[1].participantId));
+    data(await organizer.client.restoreLink(circleId, members[0].participantId));
     expect(errorCode(await members[0].client.deleteCircle(circleId))).toBe("FORBIDDEN");
     expect(data(await organizer.client.deleteCircle(circleId))).toBeNull();
     for (const n of [
       await db().circle.count(),
       await db().participant.count(),
-      await db().invite.count(),
+      await db().restoreLink.count(),
       await db().exclusion.count(),
       await db().assignment.count(),
     ])

@@ -15,16 +15,6 @@ enum CircleState {
   DRAWN
 }
 
-enum ParticipantStatus {
-  INVITED
-  JOINED
-}
-
-enum InviteKind {
-  JOIN
-  REISSUE
-}
-
 model Account {
   id           String        @id @default(cuid())
   /// As typed at signup.
@@ -54,56 +44,58 @@ model Session {
 }
 
 model Circle {
-  id           String        @id @default(cuid())
-  name         String
-  giftBudget   String?
-  state        CircleState   @default(OPEN)
-  drawnAt      DateTime?
-  createdAt    DateTime      @default(now())
-  participants Participant[]
-  exclusions   Exclusion[]
-  assignments  Assignment[]
+  id             String        @id @default(cuid())
+  name           String
+  giftBudget     String?
+  state          CircleState   @default(OPEN)
+  drawnAt        DateTime?
+  createdAt      DateTime      @default(now())
+  /// The shared join link's token (32 CSPRNG bytes, base64url; CHECK in migration SQL). Stored as
+  /// is, not hashed, so the organizer can share it again (ADR 0003). Replacing it kills the old link.
+  joinLinkToken  String        @unique
+  /// The organizer can pause joining without replacing the link.
+  joinLinkActive Boolean       @default(true)
+  participants   Participant[]
+  exclusions     Exclusion[]
+  assignments    Assignment[]
 }
 
 model Participant {
-  id          String            @id @default(cuid())
+  id          String   @id @default(cuid())
   circleId    String
-  circle      Circle            @relation(fields: [circleId], references: [id], onDelete: Cascade)
-  status      ParticipantStatus @default(INVITED)
-  /// Null while INVITED.
-  accountId   String?
-  account     Account?          @relation(fields: [accountId], references: [id], onDelete: Restrict)
-  displayName String?
-  wishlist    String?
-  /// Organizer-only note; kept after joining.
-  inviteLabel String?
+  circle      Circle   @relation(fields: [circleId], references: [id], onDelete: Cascade)
+  /// A participant exists only once joined, so it always has an account.
+  accountId   String
+  account     Account  @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  displayName String
+  wishlist    String
   /// Exactly one per circle: partial unique index "Participant_one_organizer_per_circle" (migration SQL).
-  isOrganizer Boolean           @default(false)
-  createdAt   DateTime          @default(now())
-  joinedAt    DateTime?
+  isOrganizer Boolean  @default(false)
+  /// When the participant joined (for the organizer: when the circle was created).
+  createdAt   DateTime @default(now())
 
-  invites            Invite[]
-  exclusionsGiven    Exclusion[]  @relation("ExclusionGiver")
-  exclusionsReceived Exclusion[]  @relation("ExclusionRecipient")
-  assignmentGiven    Assignment[] @relation("AssignmentGiver")
-  assignmentReceived Assignment[] @relation("AssignmentRecipient")
+  restoreLinks       RestoreLink[]
+  exclusionsGiven    Exclusion[]   @relation("ExclusionGiver")
+  exclusionsReceived Exclusion[]   @relation("ExclusionRecipient")
+  assignmentGiven    Assignment[]  @relation("AssignmentGiver")
+  assignmentReceived Assignment[]  @relation("AssignmentRecipient")
 
-  /// An account holds at most one participant per circle (NULLs are distinct in Postgres).
+  /// An account holds at most one participant per circle.
   @@unique([circleId, accountId])
   @@index([accountId])
 }
 
-model Invite {
+/// A personal, single-use link that moves one participant's place to whichever account accepts it.
+model RestoreLink {
   id            String      @id @default(cuid())
   participantId String
   participant   Participant @relation(fields: [participantId], references: [id], onDelete: Cascade)
-  kind          InviteKind
   /// SHA-256 (hex) of the 32-byte token; the token itself is never stored.
   tokenHash     String      @unique
   createdAt     DateTime    @default(now())
   expiresAt     DateTime
   usedAt        DateTime?
-  /// Set on explicit revocation or when superseded by a newer invite for the same participant.
+  /// Set when superseded by a newer restore link for the same participant.
   revokedAt     DateTime?
 
   @@index([participantId])

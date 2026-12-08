@@ -16,9 +16,9 @@ export async function requireMember(accountId: string, circleId: string, tx?: Tx
   const client = tx ?? db();
   const p = await client.participant.findUnique({
     where: { circleId_accountId: { circleId, accountId } },
-    select: { id: true, circleId: true, isOrganizer: true, status: true },
+    select: { id: true, circleId: true, isOrganizer: true },
   });
-  if (!p || p.status !== "JOINED") throw new AppError("NOT_FOUND");
+  if (!p) throw new AppError("NOT_FOUND");
   return { participantId: p.id, circleId: p.circleId, isOrganizer: p.isOrganizer };
 }
 
@@ -31,7 +31,7 @@ export async function requireOrganizer(accountId: string, circleId: string, tx?:
 
 /**
  * Runs `fn` in a transaction holding the circle lock, after checking the caller's role inside
- * the lock (a reissue may have just moved their place to another account).
+ * the lock (a restore link may have just moved their place to another account).
  */
 export function withLockedCircle<T>(
   accountId: string,

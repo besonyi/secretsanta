@@ -4,7 +4,8 @@ import type {
   ApiResponse,
   DrawOutcome,
   InvitePreview,
-  IssuedInvite,
+  IssuedRestoreLink,
+  JoinLinkDto,
   MyCircleSummary,
   OrganizerView,
   ParticipantView,
@@ -18,9 +19,9 @@ import * as circleRoute from "@/app/api/circles/[circleId]/route";
 import * as participantViewRoute from "@/app/api/circles/[circleId]/participant/route";
 import * as myParticipantRoute from "@/app/api/circles/[circleId]/me/route";
 import * as organizerViewRoute from "@/app/api/circles/[circleId]/organizer/route";
-import * as invitesRoute from "@/app/api/circles/[circleId]/invites/route";
+import * as joinLinkRoute from "@/app/api/circles/[circleId]/join-link/route";
 import * as participantRoute from "@/app/api/circles/[circleId]/participants/[participantId]/route";
-import * as reissueRoute from "@/app/api/circles/[circleId]/participants/[participantId]/reissue/route";
+import * as restoreLinkRoute from "@/app/api/circles/[circleId]/participants/[participantId]/restore-link/route";
 import * as exclusionsRoute from "@/app/api/circles/[circleId]/exclusions/route";
 import * as drawRoute from "@/app/api/circles/[circleId]/draw/route";
 import * as previewRoute from "@/app/api/invites/preview/route";
@@ -91,15 +92,13 @@ export class Client {
     this.call<null>(myParticipantRoute.PATCH, "PATCH", { params: { circleId }, body });
   organizerView = (circleId: string) => this.call<OrganizerView>(organizerViewRoute.GET, "GET", { params: { circleId } });
 
-  // --- invites ----------------------------------------------------------------------------
-  issueInvite = (circleId: string, label: string) =>
-    this.call<IssuedInvite>(invitesRoute.POST, "POST", { params: { circleId }, body: { label } });
-  updateInviteLabel = (circleId: string, participantId: string, label: string) =>
-    this.call<null>(participantRoute.PATCH, "PATCH", { params: { circleId, participantId }, body: { label } });
-  revokeInvite = (circleId: string, participantId: string) =>
+  // --- join link, participants, restore links -----------------------------------------------
+  updateJoinLink = (circleId: string, body: { active?: boolean; replace?: true }) =>
+    this.call<JoinLinkDto>(joinLinkRoute.PATCH, "PATCH", { params: { circleId }, body });
+  removeParticipant = (circleId: string, participantId: string) =>
     this.call<null>(participantRoute.DELETE, "DELETE", { params: { circleId, participantId } });
-  reissueInvite = (circleId: string, participantId: string) =>
-    this.call<IssuedInvite>(reissueRoute.POST, "POST", { params: { circleId, participantId } });
+  restoreLink = (circleId: string, participantId: string) =>
+    this.call<IssuedRestoreLink>(restoreLinkRoute.POST, "POST", { params: { circleId, participantId } });
   previewInvite = (token: string) => this.call<InvitePreview>(previewRoute.POST, "POST", { body: { token } });
   acceptInvite = (token: string, displayName: string, wishlist: string) =>
     this.call<{ circleId: string }>(acceptRoute.POST, "POST", { body: { token, displayName, wishlist } });
@@ -136,11 +135,21 @@ export async function signedUp(prefix = "user"): Promise<{ client: Client; nickn
   return { client, nickname, accountId: account.id };
 }
 
+/** Signs up a new account and joins it through the join link `token`. */
+export async function joinWith(token: string, i: number | string = 0): Promise<Member> {
+  const m = await signedUp("member");
+  const wishlist = `WISH-${i}-${uniqueNick("w")}`;
+  const displayName = `Member ${i}`;
+  const { circleId } = data(await m.client.acceptInvite(token, displayName, wishlist));
+  const view = data(await m.client.participantView(circleId));
+  return { ...m, participantId: view.me.participantId, wishlist, displayName };
+}
+
 /**
- * A circle with an organizer plus `joined` more joined members and `invited` pending invites.
+ * A circle with an organizer plus `joined` more members who joined through its join link.
  * Every wishlist is a unique marker string so tests can grep JSON for leaks.
  */
-export async function setupCircle(joined: number, invited = 0) {
+export async function setupCircle(joined: number) {
   const org = await signedUp("org");
   const orgWishlist = `WISH-ORG-${uniqueNick("w")}`;
   const { circleId } = data(
@@ -148,20 +157,9 @@ export async function setupCircle(joined: number, invited = 0) {
   );
   const orgView = data(await org.client.participantView(circleId));
   const organizer: Member = { ...org, participantId: orgView.me.participantId, wishlist: orgWishlist, displayName: "Organizer" };
+  const joinToken = data(await org.client.organizerView(circleId)).joinLink.token;
 
   const members: Member[] = [];
-  for (let i = 0; i < joined; i++) {
-    const m = await signedUp("member");
-    const invite = data(await org.client.issueInvite(circleId, `Label ${i}`));
-    const wishlist = `WISH-${i}-${uniqueNick("w")}`;
-    const displayName = `Member ${i}`;
-    data(await m.client.acceptInvite(invite.token, displayName, wishlist));
-    members.push({ ...m, participantId: invite.participantId, wishlist, displayName });
-  }
-  const pending: { participantId: string; token: string }[] = [];
-  for (let i = 0; i < invited; i++) {
-    const invite = data(await org.client.issueInvite(circleId, `Pending ${i}`));
-    pending.push({ participantId: invite.participantId, token: invite.token });
-  }
-  return { circleId, organizer, members, pending, all: [organizer, ...members] };
+  for (let i = 0; i < joined; i++) members.push(await joinWith(joinToken, i));
+  return { circleId, organizer, members, joinToken, all: [organizer, ...members] };
 }
