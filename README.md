@@ -178,7 +178,10 @@ Run them as a controlled step **before** deploying code that needs them:
 
 - **Rate limits are in memory** on one instance. They reset on every restart or deploy and
   aren't shared between instances, so run a single instance. The per-IP limits key on the
-  first `X-Forwarded-For` entry, which only holds up if the proxy in front controls that header.
+  `X-Forwarded-For` entry appended by the last trusted proxy, counted from the right
+  (`TRUSTED_PROXY_HOPS`, default 1), so a client can't dodge them by adding entries in front.
+  Render doesn't document how many proxies append to the header: after deploying, check that
+  two people on different networks don't share a limit, and raise `TRUSTED_PROXY_HOPS` if they do.
 - **No email.** Nobody gets notified, and invite links are copied and sent by hand.
 - **No password reset.** A participant who forgets their password asks the organizer to
   **Restore access**. That creates a new link which moves their place, with wishlist and

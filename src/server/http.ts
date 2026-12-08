@@ -46,11 +46,18 @@ export const localeCookie = (locale: Locale) => serialize(LOCALE_COOKIE, locale,
 // Request helpers
 // ---------------------------------------------------------------------------
 
-/** First `x-forwarded-for` hop (set by Render's proxy), else "unknown". */
+/**
+ * Client IP for rate limiting. Clients can put anything at the front of `x-forwarded-for`, so
+ * we count from the right: each trusted proxy in front of the app appends one entry.
+ * `TRUSTED_PROXY_HOPS` (default 1: Render's load balancer) says how many entries to skip back.
+ */
 export function clientIp(req: Request): string {
-  const xff = req.headers.get("x-forwarded-for");
-  const first = xff?.split(",")[0]?.trim();
-  return first || "unknown";
+  const hops = Math.max(1, Number.parseInt(process.env.TRUSTED_PROXY_HOPS ?? "1", 10) || 1);
+  const entries = (req.headers.get("x-forwarded-for") ?? "")
+    .split(",")
+    .map((e) => e.trim())
+    .filter(Boolean);
+  return entries[Math.max(0, entries.length - hops)] || "unknown";
 }
 
 const MUTATING = new Set(["POST", "PUT", "PATCH", "DELETE"]);

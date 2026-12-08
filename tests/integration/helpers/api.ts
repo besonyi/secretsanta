@@ -47,7 +47,7 @@ export class Client {
     method: string,
     opts: { params?: Record<string, string>; body?: unknown; origin?: string | null; rawBody?: string } = {},
   ): Promise<Result<T>> {
-    const headers = new Headers({ "x-forwarded-for": `${this.ip}, 172.16.0.1` });
+    const headers = new Headers({ "x-forwarded-for": `203.0.113.7, ${this.ip}` });
     const origin = opts.origin === undefined ? APP_ORIGIN : opts.origin;
     if (origin !== null) headers.set("origin", origin);
     if (this.cookies.size) headers.set("cookie", [...this.cookies].map(([k, v]) => `${k}=${v}`).join("; "));

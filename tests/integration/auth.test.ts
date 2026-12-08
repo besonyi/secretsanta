@@ -63,6 +63,13 @@ describe("signup", () => {
     for (let i = 0; i < 10; i++) expect((await new Client(ip).signUp(uniqueNick("rl"))).status).toBe(200);
     expect(errorCode(await new Client(ip).signUp(uniqueNick("rl")))).toBe("RATE_LIMITED");
   });
+
+  it("can't be bypassed by spoofing entries at the front of x-forwarded-for", async () => {
+    const real = "198.51.100.8";
+    // The client controls everything before the entry Render's proxy appends.
+    for (let i = 0; i < 10; i++) expect((await new Client(`10.9.9.${i}, ${real}`).signUp(uniqueNick("sp"))).status).toBe(200);
+    expect(errorCode(await new Client(`10.9.9.99, ${real}`).signUp(uniqueNick("sp")))).toBe("RATE_LIMITED");
+  });
 });
 
 describe("signin", () => {

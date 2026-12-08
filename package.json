@@ -13,7 +13,8 @@
     "test:integration": "vitest run --project integration",
     "test:e2e": "playwright test",
     "db:migrate": "prisma migrate deploy",
-    "postinstall": "prisma generate"
+    "postinstall": "prisma generate",
+    "test:e2e:docker": "tests/e2e/run-in-docker.sh"
   },
   "dependencies": {
     "@node-rs/argon2": "2.2.2",
