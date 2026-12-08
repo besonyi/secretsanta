@@ -32,6 +32,7 @@ describe("join link", () => {
         giftBudget: "≈ 300 MDL",
         state: "OPEN",
         participantCount: 2,
+        joiningPaused: false,
         current: null,
       });
       expect(p.headers.get("cache-control")).toBe("no-store");
@@ -89,7 +90,7 @@ describe("join link", () => {
     expect(data(await organizer.client.updateJoinLink(circleId, { active: false }))).toEqual({ token: joinToken, active: false });
     expect(data(await organizer.client.organizerView(circleId)).joinLink).toEqual({ token: joinToken, active: false });
 
-    expect(data(await new Client().previewInvite(joinToken))).toMatchObject({ kind: "JOIN", state: "OPEN", participantCount: 2 });
+    expect(data(await new Client().previewInvite(joinToken))).toMatchObject({ kind: "JOIN", state: "OPEN", participantCount: 2, joiningPaused: true });
     const a = await signedUp();
     const r = await a.client.acceptInvite(joinToken, "A", "w");
     expect(r.status).toBe(409);
@@ -98,6 +99,7 @@ describe("join link", () => {
 
     expect(data(await organizer.client.updateJoinLink(circleId, { active: true }))).toEqual({ token: joinToken, active: true });
     expect(data(await a.client.acceptInvite(joinToken, "A", "w"))).toEqual({ circleId });
+    expect(data(await new Client().previewInvite(joinToken))).toMatchObject({ joiningPaused: false });
   });
 
   it("replaced: the old token is dead at once, the new one works; pause and replace combine", async () => {
@@ -213,6 +215,7 @@ describe("restore links", () => {
         giftBudget: "≈ 300 MDL",
         state: "OPEN",
         participantCount: 2,
+        joiningPaused: false,
         current: { displayName: victim.displayName, wishlist: victim.wishlist },
       });
     }

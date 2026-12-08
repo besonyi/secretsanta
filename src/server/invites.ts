@@ -23,6 +23,7 @@ const circlePreviewSelect = {
   name: true,
   giftBudget: true,
   state: true,
+  joinLinkActive: true,
   participants: { where: { isOrganizer: true }, select: { displayName: true } },
   _count: { select: { participants: true } },
 } as const;
@@ -40,6 +41,7 @@ export async function previewInvite(ip: string, token: string): Promise<InvitePr
       giftBudget: circle.giftBudget,
       state: circle.state,
       participantCount: circle._count.participants,
+      joiningPaused: !circle.joinLinkActive,
       current: null,
     };
   }
@@ -62,6 +64,7 @@ export async function previewInvite(ip: string, token: string): Promise<InvitePr
     giftBudget: participant.circle.giftBudget,
     state: participant.circle.state,
     participantCount: participant.circle._count.participants,
+    joiningPaused: false,
     current: { displayName: participant.displayName, wishlist: participant.wishlist },
   };
 }
