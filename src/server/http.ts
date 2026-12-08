@@ -8,8 +8,14 @@ import { AppError } from "./errors";
 
 const isProduction = () => process.env.NODE_ENV === "production";
 
-/** `__Host-` prefix in production (requires Secure, Path=/, no Domain). */
-export const sessionCookieName = () => (isProduction() ? "__Host-santa_session" : "santa_session");
+/**
+ * Secure cookies in production, unless the app is served over plain http (APP_ORIGIN http://…,
+ * e.g. a homelab `http://secretsanta.lab`), where browsers would drop them.
+ */
+const secureCookies = () => isProduction() && !process.env.APP_ORIGIN?.trim().startsWith("http://");
+
+/** `__Host-` prefix with Secure cookies (requires Secure, Path=/, no Domain). */
+export const sessionCookieName = () => (secureCookies() ? "__Host-santa_session" : "santa_session");
 
 export function readCookie(req: Request, name: string): string | undefined {
   const header = req.headers.get("cookie");
@@ -32,7 +38,7 @@ export function readCookie(req: Request, name: string): string | undefined {
 function serialize(name: string, value: string, maxAgeSeconds: number, httpOnly: boolean): string {
   const parts = [`${name}=${encodeURIComponent(value)}`, "Path=/", `Max-Age=${maxAgeSeconds}`, "SameSite=Lax"];
   if (httpOnly) parts.push("HttpOnly");
-  if (isProduction()) parts.push("Secure");
+  if (secureCookies()) parts.push("Secure");
   return parts.join("; ");
 }
 

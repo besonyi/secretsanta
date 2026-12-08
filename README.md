@@ -158,6 +158,35 @@ Run them as a controlled step **before** deploying code that needs them:
 - [ ] Delete the test circle from its manage screen.
 - [ ] Note in your deploy log what was checked and what is still to do.
 
+## Self-hosting with Docker (TriCore on `home`)
+
+`compose.yaml` runs two services: `web` (built from the `Dockerfile`, port 3000) and `db`
+(Postgres 17, data in the `db-data` volume, reachable only from `web`). On start, `web` applies
+migrations (`prisma migrate deploy`) and then runs `next start`. Its health check calls `/api/health`.
+
+```sh
+POSTGRES_PASSWORD=... APP_ORIGIN=http://localhost:3000 docker compose up -d --build
+```
+
+Variables (all optional, with defaults):
+
+| Variable | Default | Notes |
+| --- | --- | --- |
+| `POSTGRES_PASSWORD` | `change-me-santa` | Set your own before the first start. The database keeps the password it was created with. |
+| `APP_ORIGIN` | `http://secretsanta.lab` | The exact address people open. Mutating requests are refused when `Origin` doesn't match. |
+| `TRUSTED_PROXY_HOPS` | `1` | Proxies that append to `X-Forwarded-For` (Caddy: 1). |
+
+With an `http://` `APP_ORIGIN`, session cookies are sent without `Secure` (browsers drop `Secure`
+cookies on plain http). That's fine on a private network such as Tailscale. Use `https://` for
+anything public.
+
+**TriCore:** Projects → *New project* → `https://github.com/besonyi/secretsanta`. Set the branch
+in the project settings if it isn't the default. Before the first deploy, add the variable
+`POSTGRES_PASSWORD` (secret). TriCore picks `web` as the web service (the only one with an exposed
+port) and serves it at `http://secretsanta.lab`. The database volume survives redeploys and
+rollbacks. It isn't backed up: dump it with
+`docker exec tricore-secretsanta-db-1 pg_dump -U santa santa > santa.sql`.
+
 ## Security notes
 
 - Passwords are hashed with argon2id. Session and invite tokens are 32 random bytes, and only

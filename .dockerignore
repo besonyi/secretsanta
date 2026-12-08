@@ -1,0 +1,11 @@
+.git
+.claude
+node_modules
+.next
+src/generated
+test-results
+playwright-report
+blob-report
+.env
+.env.*
+!.env.example
