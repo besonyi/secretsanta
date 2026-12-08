@@ -7,7 +7,7 @@ import { fieldsFromError, validate, type FieldErrors } from "@/components/lib/fo
 import { useAction } from "@/components/lib/hooks";
 import { useI18n } from "@/components/providers/i18n";
 import { groupExclusions, type ExclusionRow as Row } from "@/components/lib/exclusions";
-import { ActionStatus, participantName } from "./shared";
+import { ActionStatus } from "./shared";
 
 export function Exclusions({ view, onChanged }: { view: OrganizerView; onChanged: () => void }) {
   const { t, fmt } = useI18n();
@@ -19,7 +19,7 @@ export function Exclusions({ view, onChanged }: { view: OrganizerView; onChanged
   const add = useAction();
   const remove = useAction();
   const locked = view.circle.state === "DRAWN";
-  const names = new Map(view.participants.map((p) => [p.id, participantName(p)]));
+  const names = new Map(view.participants.map((p) => [p.id, p.displayName]));
   const nameOf = (pid: string) => names.get(pid) ?? "…";
   const rows = groupExclusions(view.exclusions);
   const describe = (r: Row) =>
@@ -78,7 +78,7 @@ export function Exclusions({ view, onChanged }: { view: OrganizerView; onChanged
         <option value="">{t.manage.choose}</option>
         {view.participants.map((p) => (
           <option key={p.id} value={p.id}>
-            {participantName(p)}
+            {p.displayName}
           </option>
         ))}
       </select>
@@ -91,7 +91,7 @@ export function Exclusions({ view, onChanged }: { view: OrganizerView; onChanged
   );
 
   return (
-    <section className="section" aria-labelledby="exclusions-title">
+    <section id="exclusions" className="section scroll-mt-20" aria-labelledby="exclusions-title">
       <h2 id="exclusions-title" className="section-title">
         {t.manage.exclusionsTitle}
       </h2>
@@ -117,7 +117,7 @@ export function Exclusions({ view, onChanged }: { view: OrganizerView; onChanged
                   disabled={remove.busy}
                   onClick={() => void removeRow(r)}
                 >
-                  {t.manage.remove}
+                  {t.manage.removeExclusion}
                 </button>
               ) : null}
             </li>
@@ -136,8 +136,8 @@ export function Exclusions({ view, onChanged }: { view: OrganizerView; onChanged
             {select("giverId", giverId, setGiverId, t.manage.giver)}
             {select("recipientId", recipientId, setRecipientId, t.manage.recipient)}
           </div>
-          <label className="mb-4 flex items-start gap-2">
-            <input type="checkbox" className="mt-1 size-4 accent-[var(--pine)]" checked={mutual} onChange={(e) => setMutual(e.target.checked)} />
+          <label className="check mb-4">
+            <input type="checkbox" checked={mutual} onChange={(e) => setMutual(e.target.checked)} />
             <span>{t.manage.mutual}</span>
           </label>
           <button type="submit" className="btn btn-secondary" disabled={add.busy}>

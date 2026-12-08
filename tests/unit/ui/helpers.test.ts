@@ -3,7 +3,7 @@ import { createCircleRequest } from "@/contracts/santa";
 import { api } from "@/components/api/client";
 import { groupExclusions } from "@/components/lib/exclusions";
 import { fieldsFromError, validate } from "@/components/lib/forms";
-import { myCircles, organizerOpen, validationError } from "./fixtures";
+import { joinLink, myCircles, organizerOpen, validationError } from "./fixtures";
 
 describe("groupExclusions", () => {
   it("collapses both directions into one mutual row and keeps one-way rows", () => {
@@ -49,6 +49,21 @@ describe("api client", () => {
       "/api/circles/c%201/exclusions",
       expect.objectContaining({ method: "POST", body: JSON.stringify({ giverId: "a", recipientId: "b", mutual: true }) }),
     );
+  });
+
+  it("calls the join-link, remove and restore endpoints of the contract", async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ ok: true, data: joinLink })));
+    vi.stubGlobal("fetch", fetchMock);
+    const res = await api("updateJoinLink", { params: { circleId: "c1" }, body: { active: false } });
+    expect(res).toEqual({ ok: true, data: joinLink });
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      "/api/circles/c1/join-link",
+      expect.objectContaining({ method: "PATCH", body: JSON.stringify({ active: false }) }),
+    );
+    await api("removeParticipant", { params: { circleId: "c1", participantId: "p2" } });
+    expect(fetchMock).toHaveBeenLastCalledWith("/api/circles/c1/participants/p2", expect.objectContaining({ method: "DELETE", body: undefined }));
+    await api("restoreLink", { params: { circleId: "c1", participantId: "p2" } });
+    expect(fetchMock).toHaveBeenLastCalledWith("/api/circles/c1/participants/p2/restore-link", expect.objectContaining({ method: "POST" }));
   });
 
   it("maps network failures and non-envelope bodies to INTERNAL", async () => {

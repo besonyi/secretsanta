@@ -108,6 +108,7 @@ function ProfileForms({ view, onSaved }: { view: ParticipantView; onSaved: () =>
         <form onSubmit={(e) => void save("displayName", e)} noValidate className="mb-6">
           <TextField
             label={t.participant.displayName}
+            enterKeyHint="done"
             required
             maxLength={40}
             value={displayName}
@@ -158,7 +159,7 @@ function ProfileForms({ view, onSaved }: { view: ParticipantView; onSaved: () =>
 }
 
 export function ParticipantScreen({ circleId }: { circleId: string }) {
-  const { locale, t, plural, errorText } = useI18n();
+  const { locale, t, fmt, plural, errorText, formatDate } = useI18n();
   const query = useApiQuery("participantView", { circleId });
   const redirecting = useRedirectOnUnauthenticated(query.error);
 
@@ -188,7 +189,7 @@ export function ParticipantScreen({ circleId }: { circleId: string }) {
       <div className="flex flex-wrap items-center gap-3">
         <StateBadge state={circle.state} />
         {view.me.isOrganizer ? (
-          <Link href={paths.manage(locale, circle.id)} className="link ml-auto font-semibold">
+          <Link href={paths.manage(locale, circle.id)} className="link link-action ml-auto font-semibold">
             {t.participant.manageLink}
           </Link>
         ) : null}
@@ -200,12 +201,8 @@ export function ParticipantScreen({ circleId }: { circleId: string }) {
         <dt className="muted">{t.participant.budget}</dt>
         <dd className="font-semibold">{circle.giftBudget ?? <span className="muted font-normal">{t.participant.noBudget}</span>}</dd>
       </dl>
-      {circle.state === "OPEN" ? (
-        <p className="muted mt-2">
-          {plural(t.participant.joined, circle.joinedCount)}
-          {circle.invitedCount > 0 ? `, ${plural(t.participant.invited, circle.invitedCount)}` : ""}
-        </p>
-      ) : null}
+      <p className="muted mt-2">{plural(t.participant.joined, circle.participantCount)}</p>
+      {circle.state === "DRAWN" && circle.drawnAt ? <p className="muted">{fmt(t.participant.drawnOn, { date: formatDate(circle.drawnAt) })}</p> : null}
 
       {view.assignment ? (
         <Reveal circleId={circle.id} assignment={view.assignment} />

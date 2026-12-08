@@ -52,5 +52,6 @@ describe("paths", () => {
     expect(paths.circle("en", "a/b")).toBe("/en/circles/a%2Fb");
     expect(paths.signIn("ru", "/ru/circles/x?y=1")).toBe("/ru/signin?next=%2Fru%2Fcircles%2Fx%3Fy%3D1");
     expect(paths.signIn("ru")).toBe("/ru/signin");
+    expect(paths.manageShare("ro", "c1")).toBe("/ro/circles/c1/manage#join-link");
   });
 });

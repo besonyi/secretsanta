@@ -12,15 +12,15 @@ import {
   type HealthDto,
   type InvitePreview,
   type InvitePreviewRequest,
-  type IssuedInvite,
-  type IssueInviteRequest,
+  type IssuedRestoreLink,
+  type JoinLinkDto,
   type MyCircleSummary,
   type OrganizerView,
   type ParticipantView,
   type SignInRequest,
   type SignUpRequest,
   type UpdateCircleRequest,
-  type UpdateInviteLabelRequest,
+  type UpdateJoinLinkRequest,
   type UpdateMeRequest,
   type UpdateMyParticipantRequest,
 } from "@/contracts/santa";
@@ -44,10 +44,9 @@ interface Spec {
   participantView: { body: NoBody; params: CircleParams; data: ParticipantView };
   updateMyParticipant: { body: UpdateMyParticipantRequest; params: CircleParams; data: null };
   organizerView: { body: NoBody; params: CircleParams; data: OrganizerView };
-  issueInvite: { body: IssueInviteRequest; params: CircleParams; data: IssuedInvite };
-  updateInviteLabel: { body: UpdateInviteLabelRequest; params: ParticipantParams; data: null };
-  revokeInvite: { body: NoBody; params: ParticipantParams; data: null };
-  reissueInvite: { body: NoBody; params: ParticipantParams; data: IssuedInvite };
+  updateJoinLink: { body: UpdateJoinLinkRequest; params: CircleParams; data: JoinLinkDto };
+  removeParticipant: { body: NoBody; params: ParticipantParams; data: null };
+  restoreLink: { body: NoBody; params: ParticipantParams; data: IssuedRestoreLink };
   addExclusion: { body: ExclusionRequest; params: CircleParams; data: null };
   removeExclusion: { body: ExclusionRequest; params: CircleParams; data: null };
   draw: { body: NoBody; params: CircleParams; data: DrawOutcome };

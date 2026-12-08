@@ -42,8 +42,8 @@ function CreateCircleForm({ nickname }: { nickname: string }) {
     setSubmitting(true);
     const res = await api("createCircle", { body: checked.data });
     if (res.ok) {
-      // Next step for a new circle is inviting people.
-      router.push(paths.manage(locale, res.data.circleId));
+      // Next step for a new circle is sharing its join link.
+      router.push(paths.manageShare(locale, res.data.circleId));
       return;
     }
     setSubmitting(false);
@@ -61,6 +61,7 @@ function CreateCircleForm({ nickname }: { nickname: string }) {
             hint={t.createCircle.nameHint}
             required
             maxLength={80}
+            enterKeyHint="next"
             value={name}
             onChange={(e) => setName(e.target.value)}
             error={fields.name ? t.fields.name : null}
@@ -70,6 +71,7 @@ function CreateCircleForm({ nickname }: { nickname: string }) {
             optionalLabel={t.common.optional}
             hint={t.createCircle.budgetHint}
             maxLength={80}
+            enterKeyHint="next"
             value={giftBudget}
             onChange={(e) => setGiftBudget(e.target.value)}
             error={fields.giftBudget ? t.fields.giftBudget : null}
@@ -84,6 +86,8 @@ function CreateCircleForm({ nickname }: { nickname: string }) {
             hint={t.createCircle.displayNameHint}
             required
             maxLength={40}
+            autoComplete="nickname"
+            enterKeyHint="next"
             value={displayName}
             onChange={(e) => setDisplayName(e.target.value)}
             error={fields.displayName ? t.fields.displayName : null}
@@ -100,10 +104,12 @@ function CreateCircleForm({ nickname }: { nickname: string }) {
           />
         </div>
       </fieldset>
-      <button type="submit" className="btn btn-primary w-full sm:w-auto" disabled={submitting || redirecting}>
-        {submitting ? t.createCircle.submitting : t.createCircle.submit}
-      </button>
-      <LiveStatus tone="error">{error && error !== "UNAUTHENTICATED" ? errorText(error) : null}</LiveStatus>
+      <div className="action-bar">
+        <button type="submit" className="btn btn-primary w-full sm:w-auto" disabled={submitting || redirecting}>
+          {submitting ? t.createCircle.submitting : t.createCircle.submit}
+        </button>
+        <LiveStatus tone="error">{error && error !== "UNAUTHENTICATED" ? errorText(error) : null}</LiveStatus>
+      </div>
     </form>
   );
 }

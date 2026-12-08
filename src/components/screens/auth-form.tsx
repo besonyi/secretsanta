@@ -66,7 +66,9 @@ export function AuthForm({ mode, onSuccess, headingLevel = 1 }: { mode: AuthMode
         name="nickname"
         autoComplete="username"
         autoCapitalize="none"
+        autoCorrect="off"
         spellCheck={false}
+        enterKeyHint="next"
         required
         value={nickname}
         onChange={(e) => setNickname(e.target.value)}
@@ -78,14 +80,17 @@ export function AuthForm({ mode, onSuccess, headingLevel = 1 }: { mode: AuthMode
         name="password"
         type={showPassword ? "text" : "password"}
         autoComplete={isSignUp ? "new-password" : "current-password"}
+        autoCapitalize="none"
+        spellCheck={false}
+        enterKeyHint="go"
         required
         value={password}
         onChange={(e) => setPassword(e.target.value)}
         hint={isSignUp ? t.auth.passwordHint : undefined}
         error={fields.password ? t.fields.password : null}
       />
-      <label className="-mt-2 mb-4 flex items-center gap-2 text-sm">
-        <input type="checkbox" className="size-4 accent-[var(--pine)]" checked={showPassword} onChange={(e) => setShowPassword(e.target.checked)} />
+      <label className="check -mt-2 mb-4">
+        <input type="checkbox" checked={showPassword} onChange={(e) => setShowPassword(e.target.checked)} />
         {t.auth.showPassword}
       </label>
       {isSignUp ? <p className="notice notice-warn mb-4 text-sm">{t.auth.noRecovery}</p> : null}
