@@ -9,7 +9,7 @@ One Secret Santa game: its people, their exclusions, an optional gift budget and
 _Avoid_: Group, event, game, room
 
 **Open**:
-The circle state before the draw, when invites, exclusions, the name and the gift budget can change.
+The circle state before the draw, when people can join and be removed, and exclusions, the name and the gift budget can change.
 
 **Drawn**:
 The circle state after the draw. Everything is final except participants' wishlists.
@@ -19,28 +19,28 @@ A circle's free-text guideline for how much a gift should cost (e.g. "≈ 300 MD
 _Avoid_: Price limit, amount
 
 **Organizer**:
-The participant who created the circle and manages its invites, exclusions and draw. Every circle has exactly one.
+The participant who created the circle and manages its join link, participants, exclusions and draw. Every circle has exactly one.
 _Avoid_: Admin, owner, host
 
 **Participant**:
-A person taking part in a circle as a giver and recipient, from the moment their invite is issued. A participant is either invited (invite not yet accepted) or joined. The organizer is always a joined participant. A joined participant cannot leave or be removed, but the organizer can reissue their place to another account.
+A person taking part in a circle as a giver and recipient, from the moment they join through the join link. The organizer is always one. Before the draw the organizer can remove any other participant; after it, nobody leaves, but the organizer can restore a participant's place to another account.
 _Avoid_: Member, player, user, guest
 
 **Display name**:
 The name a participant is shown by within one circle, chosen when joining and defaulting to their nickname.
 _Avoid_: Nickname, alias
 
-**Invite label**:
-The organizer's private note identifying an invited participant (e.g. "Masha from work"), used until they join and give their own name.
-_Avoid_: Placeholder name, nickname
-
 **Wishlist**:
 A participant's free-text description of what they would like to receive. Required when joining; editable afterwards, even once the circle is drawn.
 _Avoid_: Wish, preferences, gift idea
 
-**Invite**:
-A personal link offering one invited participant's place in a circle. The first account to accept it claims that participant. Revoking a pending invite removes the invited participant; reissuing gives a joined participant's place to whichever account accepts the new invite.
-_Avoid_: Invitation link, token, code
+**Join link**:
+The one link a circle shares with everyone it wants to invite. Any account that opens it may join while the circle is open and the link is active. The organizer can pause it or replace it, which stops the old link working.
+_Avoid_: Invite, invitation, code, personal link
+
+**Restore link**:
+A personal, single-use link that moves one participant's place, with its wishlist and assignment, to whichever account accepts it. The organizer makes one when a participant has lost access to their account.
+_Avoid_: Reissue, recovery link, password reset
 
 **Account**:
 A person's identity across all circles, signed into with a nickname and password. Each joined participant belongs to exactly one account, and an account holds at most one participant per circle.
