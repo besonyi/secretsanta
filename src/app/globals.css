@@ -1,26 +1,350 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
+/*
+ * SantaCircle — "pine, cranberry and brass".
+ * Cool snow-paper ground, deep pine ink, cranberry for the one action that matters on a screen,
+ * brass for seals and focus. Display type is a book serif from the system; body is the system sans.
+ */
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+:root {
+  --paper: #f5f7f3;
+  --surface: #ffffff;
+  --ink: #15302a;
+  --ink-soft: #4b625a;
+  --line: #d2dcd5;
+  --pine: #1f4439;
+  --pine-ink: #eef4ef;
+  --berry: #a3213a;
+  --berry-strong: #861a2f;
+  --berry-ink: #ffffff;
+  --berry-wash: #f8e9ec;
+  --brass: #b4862b;
+  --brass-wash: #f6efdd;
+  --focus: #8a6315;
+  --ok: #24624d;
+  --ok-wash: #e4f1ea;
+  color-scheme: light;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+    --paper: #0e1b17;
+    --surface: #142620;
+    --ink: #e5eee8;
+    --ink-soft: #a6b8af;
+    --line: #2b4239;
+    --pine: #0a1511;
+    --pine-ink: #e5eee8;
+    --berry: #c8344f;
+    --berry-strong: #e04a65;
+    --berry-ink: #ffffff;
+    --berry-wash: #3a1820;
+    --brass: #d6ad55;
+    --brass-wash: #2d2614;
+    --focus: #e2bd69;
+    --ok: #7fd0ae;
+    --ok-wash: #15362b;
+    color-scheme: dark;
   }
 }
 
+@theme inline {
+  --color-paper: var(--paper);
+  --color-surface: var(--surface);
+  --color-ink: var(--ink);
+  --color-ink-soft: var(--ink-soft);
+  --color-line: var(--line);
+  --color-pine: var(--pine);
+  --color-pine-ink: var(--pine-ink);
+  --color-berry: var(--berry);
+  --color-berry-strong: var(--berry-strong);
+  --color-berry-ink: var(--berry-ink);
+  --color-berry-wash: var(--berry-wash);
+  --color-brass: var(--brass);
+  --color-brass-wash: var(--brass-wash);
+  --color-ok: var(--ok);
+  --color-ok-wash: var(--ok-wash);
+  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Helvetica Neue", Arial, sans-serif;
+  --font-display: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", "URW Palladio L", P052, Georgia, serif;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  line-height: 1.5;
+}
+
+h1,
+h2,
+h3 {
+  font-family: var(--font-display);
+  font-weight: 600;
+  line-height: 1.15;
+  letter-spacing: -0.005em;
+  text-wrap: balance;
+}
+
+:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+@layer components {
+  .page {
+    width: 100%;
+    max-width: 42rem;
+    margin-inline: auto;
+    padding: 1.5rem 1rem 4rem;
+  }
+
+  .page-title {
+    font-size: clamp(1.9rem, 6vw, 2.6rem);
+  }
+
+  .section {
+    border-top: 1px solid var(--line);
+    padding-top: 1.5rem;
+    margin-top: 2rem;
+  }
+
+  .section-title {
+    font-size: 1.4rem;
+    margin-bottom: 0.75rem;
+  }
+
+  .lead {
+    color: var(--ink-soft);
+    font-size: 1.05rem;
+    max-width: 36rem;
+  }
+
+  .muted {
+    color: var(--ink-soft);
+  }
+
+  /* Buttons ---------------------------------------------------------------- */
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    min-height: 2.75rem;
+    padding: 0.55rem 1.1rem;
+    border-radius: 0.6rem;
+    font-weight: 600;
+    border: 1.5px solid transparent;
+    text-decoration: none;
+    cursor: pointer;
+    transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+  }
+  .btn:disabled,
+  .btn[aria-disabled="true"] {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+  .btn-primary {
+    background: var(--berry);
+    color: var(--berry-ink);
+  }
+  .btn-primary:not(:disabled):hover {
+    background: var(--berry-strong);
+  }
+  .btn-secondary {
+    background: var(--surface);
+    color: var(--ink);
+    border-color: var(--line);
+  }
+  .btn-secondary:not(:disabled):hover {
+    border-color: var(--ink-soft);
+  }
+  .btn-quiet {
+    background: transparent;
+    color: var(--ink);
+    padding-inline: 0.6rem;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    text-decoration-thickness: 1px;
+  }
+  .btn-danger {
+    background: transparent;
+    color: var(--berry);
+    border-color: var(--berry);
+  }
+  .btn-danger:not(:disabled):hover {
+    background: var(--berry-wash);
+  }
+  .btn-sm {
+    min-height: 2.25rem;
+    padding: 0.3rem 0.75rem;
+    font-size: 0.925rem;
+  }
+
+  .link {
+    color: var(--berry);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    text-decoration-thickness: 1px;
+  }
+  .link:hover {
+    text-decoration-thickness: 2px;
+  }
+
+  /* Forms ------------------------------------------------------------------ */
+  .field-label {
+    display: block;
+    font-weight: 600;
+    margin-bottom: 0.3rem;
+  }
+  .field-hint {
+    color: var(--ink-soft);
+    font-size: 0.9rem;
+    margin-top: 0.3rem;
+  }
+  .field-error {
+    color: var(--berry);
+    font-size: 0.9rem;
+    font-weight: 600;
+    margin-top: 0.3rem;
+  }
+  .input {
+    display: block;
+    width: 100%;
+    min-height: 2.75rem;
+    padding: 0.55rem 0.75rem;
+    border: 1.5px solid var(--line);
+    border-radius: 0.5rem;
+    background: var(--surface);
+    color: var(--ink);
+    font: inherit;
+  }
+  .input:hover {
+    border-color: var(--ink-soft);
+  }
+  .input[aria-invalid="true"] {
+    border-color: var(--berry);
+    background: var(--berry-wash);
+  }
+  textarea.input {
+    min-height: 7rem;
+    resize: vertical;
+  }
+  select.input {
+    appearance: auto;
+  }
+
+  /* Status ----------------------------------------------------------------- */
+  .notice {
+    border-radius: 0.6rem;
+    padding: 0.75rem 1rem;
+    border: 1px solid var(--line);
+    background: var(--surface);
+  }
+  .notice-error {
+    border-color: var(--berry);
+    background: var(--berry-wash);
+  }
+  .notice-ok {
+    border-color: var(--ok);
+    background: var(--ok-wash);
+  }
+  .notice-warn {
+    border-color: var(--brass);
+    background: var(--brass-wash);
+  }
+
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    font-size: 0.85rem;
+    font-weight: 600;
+    padding: 0.1rem 0.6rem;
+    border-radius: 999px;
+    border: 1px solid var(--line);
+    color: var(--ink-soft);
+    white-space: nowrap;
+  }
+  .badge-open::before,
+  .badge-drawn::before {
+    content: "";
+    width: 0.5rem;
+    height: 0.5rem;
+    border-radius: 999px;
+    background: var(--brass);
+  }
+  .badge-drawn::before {
+    background: var(--berry);
+  }
+
+  /*
+   * Gift tag: notched left corners and a punched eyelet. Used for circles in "My circles"
+   * and for the invite card — the one recurring shape of the app.
+   */
+  .tag {
+    position: relative;
+    display: block;
+    background: var(--surface);
+    border: 1.5px solid var(--line);
+    border-radius: 0.4rem 0.9rem 0.9rem 0.4rem;
+    padding: 1rem 1rem 1rem 3.25rem;
+    clip-path: polygon(1.25rem 0, 100% 0, 100% 100%, 1.25rem 100%, 0 calc(100% - 1.25rem), 0 1.25rem);
+    color: inherit;
+    text-decoration: none;
+  }
+  .tag::before {
+    content: "";
+    position: absolute;
+    left: 1.15rem;
+    top: 50%;
+    width: 0.9rem;
+    height: 0.9rem;
+    margin-top: -0.45rem;
+    border-radius: 999px;
+    background: var(--paper);
+    box-shadow: inset 0 0 0 2px var(--brass);
+  }
+  a.tag:hover {
+    border-color: var(--ink-soft);
+  }
+
+  /* Wax seal used on the sealed reveal and in the wordmark. */
+  .seal {
+    display: inline-grid;
+    place-items: center;
+    width: 3.5rem;
+    height: 3.5rem;
+    border-radius: 999px;
+    background: radial-gradient(circle at 35% 30%, #c7313f 0%, var(--berry) 55%, #6e1426 100%);
+    box-shadow: inset 0 0 0 4px rgb(0 0 0 / 0.12), inset 0 0 0 7px rgb(255 255 255 / 0.12);
+    color: #fbe9c8;
+  }
+}
+
+/* The reveal: the only orchestrated motion in the app. */
+@keyframes reveal-unseal {
+  from {
+    opacity: 0;
+    transform: translateY(0.75rem) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.reveal-in {
+  animation: reveal-unseal 420ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .reveal-in {
+    animation: none;
+  }
+  .btn {
+    transition: none;
+  }
 }
