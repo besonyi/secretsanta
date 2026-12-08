@@ -1,0 +1,45 @@
+# Render Blueprint for SantaCircle: one Node web service + one Render Postgres, both in Frankfurt
+# (closest region to Moldova and Romania). Field names and plan names checked against
+# https://render.com/docs/blueprint-spec on 2026-12-08.
+#
+# Creating this Blueprint creates billable resources. preDeployCommand only runs on paid web
+# service plans; on the free plan remove it and run migrations by hand (see README.md).
+services:
+  - type: web
+    name: santacircle
+    runtime: node
+    region: frankfurt
+    plan: 0.5c-512mb # smallest paid plan; needed for preDeployCommand
+    # npm ci honours package-lock.json; package.json "allowScripts" lets the Prisma install
+    # scripts run, and the project's own postinstall runs `prisma generate` as well.
+    buildCommand: npm ci && npx prisma generate && npm run build
+    # Runs once per deploy, after the build and before the new instance starts, on a separate
+    # instance with the service's environment. A failure cancels the deploy.
+    preDeployCommand: npx prisma migrate deploy
+    startCommand: npm run start # next start --hostname 0.0.0.0 --port $PORT
+    healthCheckPath: /api/health
+    autoDeployTrigger: commit
+    envVars:
+      - key: NODE_VERSION
+        value: "24" # package.json engines: >=24 <27
+      # Do not set NODE_ENV here: with NODE_ENV=production `npm ci` skips devDependencies
+      # (prisma, tailwindcss, typescript) and the build fails. `next start` sets it itself.
+      - key: NEXT_TELEMETRY_DISABLED
+        value: "1"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: santacircle-db
+          property: connectionString # internal URL (private network, same region)
+      - key: APP_ORIGIN
+        # Public HTTPS origin, no trailing slash, e.g. https://santacircle.onrender.com or your
+        # custom domain. Mutating API requests whose Origin differs are rejected (CSRF).
+        sync: false
+
+databases:
+  - name: santacircle-db
+    databaseName: santacircle
+    user: santacircle
+    region: frankfurt
+    plan: 0.1c-256mb # smallest paid Postgres; check Render's free-plan limits before using `free`
+    postgresMajorVersion: "18"
+    ipAllowList: [] # internal connections only; add your IP temporarily for manual psql/migrations
