@@ -1,7 +1,5 @@
-// This is your Prisma schema file,
-// learn more about it in the docs: https://pris.ly/d/prisma-schema
-
-// Get a free hosted Postgres database in seconds: `npx create-db`
+// SantaCircle schema. Terms follow GLOSSARY.md.
+// The datasource URL lives in prisma.config.ts (Prisma 7).
 
 generator client {
   provider = "prisma-client"
@@ -10,4 +8,129 @@ generator client {
 
 datasource db {
   provider = "postgresql"
+}
+
+enum CircleState {
+  OPEN
+  DRAWN
+}
+
+enum ParticipantStatus {
+  INVITED
+  JOINED
+}
+
+enum InviteKind {
+  JOIN
+  REISSUE
+}
+
+model Account {
+  id           String        @id @default(cuid())
+  /// As typed at signup.
+  nickname     String
+  /// NFC-normalised, lowercased nickname: enforces case-insensitive uniqueness.
+  nicknameKey  String        @unique
+  /// argon2id PHC string.
+  passwordHash String
+  locale       String        @default("ru")
+  createdAt    DateTime      @default(now())
+  sessions     Session[]
+  participants Participant[]
+}
+
+model Session {
+  id         String    @id @default(cuid())
+  /// SHA-256 (hex) of the 32-byte token; the token itself is never stored.
+  tokenHash  String    @unique
+  accountId  String
+  account    Account   @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  createdAt  DateTime  @default(now())
+  lastUsedAt DateTime  @default(now())
+  expiresAt  DateTime
+  revokedAt  DateTime?
+
+  @@index([accountId])
+}
+
+model Circle {
+  id           String        @id @default(cuid())
+  name         String
+  giftBudget   String?
+  state        CircleState   @default(OPEN)
+  drawnAt      DateTime?
+  createdAt    DateTime      @default(now())
+  participants Participant[]
+  exclusions   Exclusion[]
+  assignments  Assignment[]
+}
+
+model Participant {
+  id          String            @id @default(cuid())
+  circleId    String
+  circle      Circle            @relation(fields: [circleId], references: [id], onDelete: Cascade)
+  status      ParticipantStatus @default(INVITED)
+  /// Null while INVITED.
+  accountId   String?
+  account     Account?          @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  displayName String?
+  wishlist    String?
+  /// Organizer-only note; kept after joining.
+  inviteLabel String?
+  /// Exactly one per circle: partial unique index "Participant_one_organizer_per_circle" (migration SQL).
+  isOrganizer Boolean           @default(false)
+  createdAt   DateTime          @default(now())
+  joinedAt    DateTime?
+
+  invites            Invite[]
+  exclusionsGiven    Exclusion[]  @relation("ExclusionGiver")
+  exclusionsReceived Exclusion[]  @relation("ExclusionRecipient")
+  assignmentGiven    Assignment[] @relation("AssignmentGiver")
+  assignmentReceived Assignment[] @relation("AssignmentRecipient")
+
+  /// An account holds at most one participant per circle (NULLs are distinct in Postgres).
+  @@unique([circleId, accountId])
+  @@index([accountId])
+}
+
+model Invite {
+  id            String      @id @default(cuid())
+  participantId String
+  participant   Participant @relation(fields: [participantId], references: [id], onDelete: Cascade)
+  kind          InviteKind
+  /// SHA-256 (hex) of the 32-byte token; the token itself is never stored.
+  tokenHash     String      @unique
+  createdAt     DateTime    @default(now())
+  expiresAt     DateTime
+  usedAt        DateTime?
+  /// Set on explicit revocation or when superseded by a newer invite for the same participant.
+  revokedAt     DateTime?
+
+  @@index([participantId])
+}
+
+model Exclusion {
+  id          String      @id @default(cuid())
+  circleId    String
+  circle      Circle      @relation(fields: [circleId], references: [id], onDelete: Cascade)
+  giverId     String
+  giver       Participant @relation("ExclusionGiver", fields: [giverId], references: [id], onDelete: Cascade)
+  recipientId String
+  recipient   Participant @relation("ExclusionRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
+
+  @@unique([giverId, recipientId])
+  @@index([circleId])
+}
+
+model Assignment {
+  id          String      @id @default(cuid())
+  circleId    String
+  circle      Circle      @relation(fields: [circleId], references: [id], onDelete: Cascade)
+  giverId     String
+  giver       Participant @relation("AssignmentGiver", fields: [giverId], references: [id], onDelete: Cascade)
+  recipientId String
+  recipient   Participant @relation("AssignmentRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
+
+  @@unique([circleId, giverId])
+  @@unique([circleId, recipientId])
 }
