@@ -51,7 +51,7 @@ export function AuthScreen({ mode }: { mode: AuthMode }) {
         <AuthForm mode={mode} onSuccess={done} />
         <p className="mt-6 border-t border-line pt-4">
           {mode === "signUp" ? t.auth.haveAccount : t.auth.noAccount}{" "}
-          <Link className="link font-semibold" href={mode === "signUp" ? paths.signIn(locale, nextParam) : paths.signUp(locale, nextParam)}>
+          <Link className="link link-action font-semibold" href={mode === "signUp" ? paths.signIn(locale, nextParam) : paths.signUp(locale, nextParam)}>
             {mode === "signUp" ? t.auth.toSignIn : t.auth.toSignUp}
           </Link>
         </p>

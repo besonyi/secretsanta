@@ -39,6 +39,7 @@ export function DeleteCircle({ circle }: { circle: OrganizerView["circle"] }) {
           label={fmt(t.manage.deleteConfirmLabel, { name: circle.name })}
           autoComplete="off"
           spellCheck={false}
+          enterKeyHint="done"
           value={typed}
           onChange={(e) => {
             setTyped(e.target.value);

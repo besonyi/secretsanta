@@ -70,6 +70,17 @@
 
 html {
   -webkit-text-size-adjust: 100%;
+  /* Room for the sticky section nav above and the sticky action bar below, so focusing or
+     jumping to an element never leaves it hidden under either. */
+  scroll-padding-top: 4.5rem;
+  scroll-padding-bottom: 6.5rem;
+  -webkit-tap-highlight-color: transparent;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
 }
 
 body {
@@ -97,10 +108,215 @@ h3 {
 
 @layer components {
   .page {
+    --gutter: max(1rem, env(safe-area-inset-left), env(safe-area-inset-right));
     width: 100%;
     max-width: 42rem;
     margin-inline: auto;
-    padding: 1.5rem 1rem 4rem;
+    padding: 1.5rem var(--gutter) calc(4rem + env(safe-area-inset-bottom));
+  }
+
+  /* Header ---------------------------------------------------------------- */
+  .site-header {
+    border-bottom: 1px solid var(--line);
+    background: var(--surface);
+    padding-top: env(safe-area-inset-top);
+    padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
+  }
+  .header-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.25rem;
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+    padding-inline: 0.5rem;
+    border-radius: 0.6rem;
+    border: 1.5px solid transparent;
+    color: var(--ink);
+    cursor: pointer;
+  }
+  .header-button[aria-expanded="true"],
+  .header-button:hover {
+    border-color: var(--line);
+  }
+  .header-panel {
+    position: absolute;
+    right: 0;
+    top: calc(100% + 0.35rem);
+    z-index: 50;
+    min-width: 13rem;
+    max-width: calc(100vw - 2rem);
+    padding: 0.25rem;
+    border: 1px solid var(--line);
+    border-radius: 0.8rem;
+    background: var(--surface);
+    box-shadow: 0 12px 28px -12px rgb(10 21 17 / 0.35);
+  }
+  .menu-item {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    width: 100%;
+    min-height: 2.75rem;
+    padding-inline: 0.75rem;
+    border-radius: 0.55rem;
+    text-align: start;
+    cursor: pointer;
+  }
+  .menu-item:hover {
+    background: var(--paper);
+  }
+  .menu-item[aria-pressed="true"] {
+    background: var(--pine);
+    color: var(--pine-ink);
+  }
+  .menu-code {
+    width: 1.75rem;
+    font-size: 0.875rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    color: var(--ink-soft);
+  }
+  .menu-item[aria-pressed="true"] .menu-code {
+    color: inherit;
+  }
+
+  /* Thumb reach ------------------------------------------------------------ */
+  /*
+   * Main action of a long form: sticks to the bottom of the screen while the form is in view,
+   * above the home indicator. It sits in the document flow, so nothing scrolls out from under
+   * it at the end of the form; `scroll-padding-bottom` keeps focused fields clear of it.
+   */
+  .action-bar {
+    position: sticky;
+    bottom: 0;
+    z-index: 20;
+    margin-inline: calc(var(--gutter, 1rem) * -1);
+    margin-top: 0.5rem;
+    padding: 0.75rem var(--gutter, 1rem) calc(0.75rem + env(safe-area-inset-bottom));
+    background: color-mix(in srgb, var(--paper) 92%, transparent);
+    border-top: 1px solid var(--line);
+    backdrop-filter: blur(6px);
+  }
+  @media (min-width: 40rem) {
+    .action-bar {
+      position: static;
+      margin-inline: 0;
+      padding: 0;
+      border-top: 0;
+      background: none;
+      backdrop-filter: none;
+    }
+  }
+
+  /* In-page jump links on the organizer screen. */
+  .section-nav {
+    position: sticky;
+    top: 0;
+    z-index: 30;
+    margin: 1.5rem calc(var(--gutter, 1rem) * -1) 0;
+    padding: calc(0.4rem + env(safe-area-inset-top)) var(--gutter, 1rem) 0.4rem;
+    background: color-mix(in srgb, var(--paper) 94%, transparent);
+    border-bottom: 1px solid var(--line);
+    backdrop-filter: blur(6px);
+  }
+  .section-nav ul {
+    display: flex;
+    gap: 0.4rem;
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+    padding: 0.15rem;
+  }
+  .section-nav a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 2.75rem;
+    padding-inline: 0.9rem;
+    border: 1.5px solid var(--line);
+    border-radius: 999px;
+    background: var(--surface);
+    color: var(--ink);
+    font-weight: 600;
+    font-size: 0.95rem;
+    white-space: nowrap;
+    text-decoration: none;
+  }
+  .section-nav a:hover {
+    border-color: var(--ink-soft);
+  }
+
+  /* The join link: the one card that matters on the organizer screen — a dark gift tag. */
+  .join-card {
+    --focus: #e2bd69;
+    position: relative;
+    padding: 1.25rem 1.1rem 1.1rem;
+    border-radius: 0.5rem 1.1rem 1.1rem 0.5rem;
+    background: var(--pine);
+    color: var(--pine-ink);
+    box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.07);
+  }
+  .join-card::before {
+    content: "";
+    position: absolute;
+    right: 1.1rem;
+    top: 1.45rem;
+    width: 0.9rem;
+    height: 0.9rem;
+    border-radius: 999px;
+    background: var(--paper);
+    box-shadow: inset 0 0 0 2px var(--brass);
+  }
+  .join-card > h2 {
+    padding-right: 2rem;
+  }
+  .join-card .notice {
+    color: var(--ink);
+  }
+  .join-card .field-label {
+    color: var(--pine-ink);
+  }
+  .input.link-field {
+    text-overflow: ellipsis;
+    font-size: max(16px, 1rem);
+  }
+  .input.link-field-dark {
+    background: rgb(255 255 255 / 0.08);
+    border-color: rgb(255 255 255 / 0.28);
+    color: var(--pine-ink);
+  }
+  .input.link-field-dark:hover {
+    border-color: rgb(255 255 255 / 0.5);
+  }
+  .btn.btn-on-dark {
+    background: transparent;
+    color: var(--pine-ink);
+    border-color: rgb(255 255 255 / 0.35);
+  }
+  .btn.btn-on-dark:not(:disabled):hover {
+    background: rgb(255 255 255 / 0.08);
+  }
+
+  /* Two-option switch (e.g. "I'm new here" / "I have an account"). */
+  .segmented {
+    gap: 0.25rem;
+    padding: 0.25rem;
+    border: 1px solid var(--line);
+    border-radius: 0.7rem;
+    background: var(--surface);
+  }
+  .segmented > button {
+    min-height: 2.75rem;
+    padding-inline: 0.5rem;
+    border-radius: 0.5rem;
+    font-size: 0.95rem;
+    font-weight: 600;
+    color: var(--ink-soft);
+    cursor: pointer;
+  }
+  .segmented > button[aria-pressed="true"] {
+    background: var(--pine);
+    color: var(--pine-ink);
   }
 
   .page-title {
@@ -179,9 +395,10 @@ h3 {
   .btn-danger:not(:disabled):hover {
     background: var(--berry-wash);
   }
+  /* Smaller type, same 44 px tap target. */
   .btn-sm {
-    min-height: 2.25rem;
-    padding: 0.3rem 0.75rem;
+    min-height: 2.75rem;
+    padding: 0.3rem 0.85rem;
     font-size: 0.925rem;
   }
 
@@ -193,6 +410,29 @@ h3 {
   }
   .link:hover {
     text-decoration-thickness: 2px;
+  }
+  /* A text link or button used as an action: a full 44 px tap target around the words. */
+  .link-action {
+    display: inline-flex;
+    align-items: center;
+    min-height: 2.75rem;
+    cursor: pointer;
+  }
+
+  /* Checkbox with its label: the whole row is the tap target. */
+  .check {
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+    min-height: 2.75rem;
+    cursor: pointer;
+  }
+  .check > input {
+    flex: none;
+    width: 1.35rem;
+    height: 1.35rem;
+    accent-color: var(--pine);
+    cursor: pointer;
   }
 
   /* Forms ------------------------------------------------------------------ */
@@ -222,6 +462,8 @@ h3 {
     background: var(--surface);
     color: var(--ink);
     font: inherit;
+    /* 16 px or more, or iOS zooms the page when the field takes focus. */
+    font-size: max(16px, 1rem);
   }
   .input:hover {
     border-color: var(--ink-soft);
@@ -230,9 +472,12 @@ h3 {
     border-color: var(--berry);
     background: var(--berry-wash);
   }
+  /* Wishlists grow with their text where supported; otherwise start comfortably tall. */
   textarea.input {
-    min-height: 7rem;
+    min-height: 8.5rem;
+    max-height: 24rem;
     resize: vertical;
+    field-sizing: content;
   }
   select.input {
     appearance: auto;

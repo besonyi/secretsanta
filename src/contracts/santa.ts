@@ -218,6 +218,8 @@ export type InvitePreview = {
   giftBudget: string | null;
   state: CircleState;
   participantCount: number;
+  /** True only for kind JOIN when the organizer paused the join link; always false for RESTORE. */
+  joiningPaused: boolean;
   /** RESTORE only: the place's current display name and wishlist, to prefill the form. */
   current: { displayName: string; wishlist: string } | null;
 };

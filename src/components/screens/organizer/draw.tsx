@@ -7,7 +7,7 @@ import { api } from "@/components/api/client";
 import { useAction } from "@/components/lib/hooks";
 import { paths } from "@/components/lib/links";
 import { useI18n } from "@/components/providers/i18n";
-import { ActionStatus, participantName } from "./shared";
+import { ActionStatus } from "./shared";
 
 export function DrawPanel({ view, onChanged }: { view: OrganizerView; onChanged: () => void }) {
   const { locale, t, fmt, formatDate } = useI18n();
@@ -15,11 +15,7 @@ export function DrawPanel({ view, onChanged }: { view: OrganizerView; onChanged:
   const [already, setAlready] = useState(false);
   const action = useAction();
   const { circle, draw } = view;
-  const joined = view.participants.filter((p) => p.status === "JOINED").length;
-  const pendingNames = view.participants
-    .filter((p) => p.status === "INVITED")
-    .map(participantName)
-    .join(", ");
+  const joined = view.participants.length;
 
   async function runDraw() {
     const res = await action.run(() => api("draw", { params: { circleId: circle.id } }));
@@ -31,7 +27,7 @@ export function DrawPanel({ view, onChanged }: { view: OrganizerView; onChanged:
   }
 
   return (
-    <section className="section" aria-labelledby="draw-title">
+    <section id="draw" className="section scroll-mt-20" aria-labelledby="draw-title">
       <h2 id="draw-title" className="section-title">
         {t.manage.drawTitle}
       </h2>
@@ -40,7 +36,7 @@ export function DrawPanel({ view, onChanged }: { view: OrganizerView; onChanged:
         <div role="status" className="notice notice-ok">
           <p className="font-semibold">{already ? t.manage.drawAlready : t.manage.drawDone}</p>
           {circle.drawnAt ? <p className="mt-1">{fmt(t.manage.drawnAt, { date: formatDate(circle.drawnAt) })}</p> : null}
-          <Link href={paths.circle(locale, circle.id)} className="link mt-2 inline-block font-semibold">
+          <Link href={paths.circle(locale, circle.id)} className="link link-action mt-1 font-semibold">
             {t.manage.toParticipant}
           </Link>
         </div>
@@ -80,9 +76,7 @@ export function DrawPanel({ view, onChanged }: { view: OrganizerView; onChanged:
               <li key={b}>
                 {b === "NOT_ENOUGH_PARTICIPANTS"
                   ? fmt(t.manage.blockerNotEnough, { min: MIN_JOINED_TO_DRAW, n: joined })
-                  : b === "PENDING_INVITES"
-                    ? fmt(t.manage.blockerPending, { names: pendingNames })
-                    : t.manage.blockerDrawn}
+                  : t.manage.blockerDrawn}
               </li>
             ))}
           </ul>

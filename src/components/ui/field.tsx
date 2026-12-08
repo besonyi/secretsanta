@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes } from "react";
+import { useId, type InputHTMLAttributes, type KeyboardEvent, type ReactNode, type TextareaHTMLAttributes } from "react";
 
 type Common = {
   label: string;
@@ -38,15 +38,35 @@ function FieldShell({ label, hint, error, optionalLabel, render }: Common & { re
   );
 }
 
+/**
+ * With `enterKeyHint="next"` the keyboard's Enter key moves to the next field instead of
+ * submitting the form half-filled.
+ */
+function focusNextOnEnter(e: KeyboardEvent<HTMLInputElement>) {
+  if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+  const form = e.currentTarget.form;
+  if (!form) return;
+  const controls = Array.from(form.elements).filter(
+    (el): el is HTMLElement =>
+      el instanceof HTMLElement && !(el as HTMLInputElement).disabled && el.tabIndex >= 0 && el.matches("input:not([type=hidden]), textarea, select"),
+  );
+  const next = controls[controls.indexOf(e.currentTarget) + 1];
+  if (next) {
+    e.preventDefault();
+    next.focus();
+  }
+}
+
 /** Labelled single-line input; hint and error are linked through `aria-describedby`. */
 export function TextField({ label, hint, error, optionalLabel, ...input }: Common & Omit<InputHTMLAttributes<HTMLInputElement>, "id">) {
+  const onKeyDown = input.onKeyDown ?? (input.enterKeyHint === "next" ? focusNextOnEnter : undefined);
   return (
     <FieldShell
       label={label}
       hint={hint}
       error={error}
       optionalLabel={optionalLabel}
-      render={(a11y) => <input className="input" {...input} {...a11y} />}
+      render={(a11y) => <input className="input" {...input} onKeyDown={onKeyDown} {...a11y} />}
     />
   );
 }

@@ -32,7 +32,7 @@ export function CircleSettings({ circle, onChanged }: { circle: OrganizerView["c
   }
 
   return (
-    <section className="section" aria-labelledby="settings-title">
+    <section id="settings" className="section scroll-mt-20" aria-labelledby="settings-title">
       <h2 id="settings-title" className="section-title">
         {t.manage.settingsTitle}
       </h2>
@@ -52,6 +52,7 @@ export function CircleSettings({ circle, onChanged }: { circle: OrganizerView["c
             label={t.manage.name}
             required
             maxLength={80}
+            enterKeyHint="next"
             value={name}
             onChange={(e) => setName(e.target.value)}
             error={fields.name ? t.fields.name : null}
@@ -61,6 +62,7 @@ export function CircleSettings({ circle, onChanged }: { circle: OrganizerView["c
             optionalLabel={t.common.optional}
             hint={t.manage.budgetHint}
             maxLength={80}
+            enterKeyHint="done"
             value={giftBudget}
             onChange={(e) => setGiftBudget(e.target.value)}
             error={fields.giftBudget ? t.fields.giftBudget : null}

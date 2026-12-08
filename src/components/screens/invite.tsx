@@ -15,7 +15,10 @@ import { switchLocaleInPath } from "@/i18n/negotiate";
 import { AuthForm, type AuthMode } from "./auth-form";
 
 const TOKEN_KEY = "santa_invite_token";
-const TERMINAL: readonly ErrorCode[] = ["INVITE_INVALID", "INVITE_EXPIRED", "INVITE_USED"];
+/** Errors after which the form makes no sense: the page shows a full explanation instead. */
+const TERMINAL: readonly ErrorCode[] = ["INVITE_INVALID", "INVITE_EXPIRED", "INVITE_USED", "JOINING_PAUSED", "CIRCLE_DRAWN", "ALREADY_IN_CIRCLE"];
+/** Of those, the ones that can change without a new link (the organizer may resume joining). */
+const RETRYABLE: readonly ErrorCode[] = ["JOINING_PAUSED"];
 
 /*
  * The invite token arrives in the URL fragment, which browsers never send to the server.
@@ -57,31 +60,99 @@ function usePreview(token: string | null) {
       cancelled = true;
     };
   }, [token, version]);
-  return { state, reload: () => setVersion((v) => v + 1) };
+  return {
+    state,
+    reload: () => {
+      setState({ status: "loading" });
+      setVersion((v) => v + 1);
+    },
+  };
 }
 
 function PreviewCard({ preview }: { preview: InvitePreview }) {
   const { t, fmt } = useI18n();
-  const reissue = preview.kind === "REISSUE";
+  const restore = preview.kind === "RESTORE";
   return (
     <div className="tag mt-2">
-      <h1 className="page-title break-words">
-        {fmt(reissue ? t.invite.reissueTitle : t.invite.joinTitle, { name: preview.circleName })}
-      </h1>
+      <h1 className="page-title break-words">{fmt(restore ? t.invite.restoreTitle : t.invite.joinTitle, { name: preview.circleName })}</h1>
       <dl className="mt-4 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
         <dt className="muted">{t.invite.organizer}</dt>
-        <dd className="font-semibold">{preview.organizerDisplayName}</dd>
+        <dd className="min-w-0 break-words font-semibold">{preview.organizerDisplayName}</dd>
         <dt className="muted">{t.invite.budget}</dt>
-        <dd className="font-semibold">{preview.giftBudget ?? <span className="muted font-normal">{t.invite.noBudget}</span>}</dd>
+        <dd className="min-w-0 break-words font-semibold">
+          {preview.giftBudget ?? <span className="muted font-normal">{t.invite.noBudget}</span>}
+        </dd>
+        <dt className="muted">{t.invite.members}</dt>
+        <dd className="font-semibold">{preview.participantCount}</dd>
       </dl>
       <div className="mt-3">
         <StateBadge state={preview.state} />
       </div>
-      {reissue && preview.current ? (
-        <p className="notice notice-warn mt-4">{fmt(t.invite.reissueText, { name: preview.current.displayName })}</p>
-      ) : null}
-      {preview.state === "DRAWN" && !reissue ? <p className="muted mt-3">{t.invite.drawnNote}</p> : null}
+      {restore && preview.current ? <p className="notice notice-warn mt-4">{fmt(t.invite.restoreText, { name: preview.current.displayName })}</p> : null}
+      {preview.state === "DRAWN" && restore ? <p className="muted mt-3">{t.invite.drawnNote}</p> : null}
     </div>
+  );
+}
+
+/**
+ * The server can't say which circle ALREADY_IN_CIRCLE refers to, so look the name up among the
+ * account's circles: one match gets a direct link, otherwise "My circles".
+ */
+function OpenExistingCircle({ circleName }: { circleName: string | null }) {
+  const { locale, t } = useI18n();
+  const [circleId, setCircleId] = useState<string | null>(null);
+  useEffect(() => {
+    if (!circleName) return;
+    let cancelled = false;
+    api("listCircles").then((res) => {
+      if (cancelled || !res.ok) return;
+      const matches = res.data.filter((c) => c.name === circleName);
+      if (matches.length === 1) setCircleId(matches[0].id);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [circleName]);
+  return circleId ? (
+    <Link href={paths.circle(locale, circleId)} className="btn btn-primary btn-sm">
+      {t.invite.openCircle}
+    </Link>
+  ) : (
+    <Link href={paths.home(locale)} className="btn btn-primary btn-sm">
+      {t.invite.goCircles}
+    </Link>
+  );
+}
+
+/** A full-page explanation for a link that can't be used (now or ever). */
+function Failure({ error, circleName, onRetry }: { error: ApiError; circleName: string | null; onRetry: () => void }) {
+  const { locale, t, errorText } = useI18n();
+  const code = error.code;
+  const title =
+    code === "JOINING_PAUSED"
+      ? t.invite.pausedTitle
+      : code === "CIRCLE_DRAWN"
+        ? t.invite.drawnTitle
+        : code === "INVITE_INVALID"
+          ? t.invite.invalidTitle
+          : code === "ALREADY_IN_CIRCLE"
+            ? t.invite.alreadyTitle
+            : t.invite.title;
+  const message = code === "JOINING_PAUSED" ? t.invite.pausedText : code === "CIRCLE_DRAWN" ? t.invite.drawnText : errorText(code);
+  const canRetry = !TERMINAL.includes(code) || RETRYABLE.includes(code);
+  return (
+    <>
+      <h1 className="page-title">{title}</h1>
+      <ErrorPanel message={message} onRetry={canRetry ? onRetry : undefined}>
+        {code === "ALREADY_IN_CIRCLE" ? (
+          <OpenExistingCircle circleName={circleName} />
+        ) : (
+          <Link href={paths.home(locale)} className="btn btn-secondary btn-sm">
+            {t.notFound.home}
+          </Link>
+        )}
+      </ErrorPanel>
+    </>
   );
 }
 
@@ -103,15 +174,16 @@ function AcceptForm({
   const [fields, setFields] = useState<FieldErrors>({});
   const [error, setError] = useState<ErrorCode | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  const reissue = preview.kind === "REISSUE";
+  const restore = preview.kind === "RESTORE";
 
   async function submit(e: FormEvent) {
     e.preventDefault();
     setError(null);
     const checked = validate(acceptInviteRequest, { token, displayName, wishlist });
     if (!checked.ok) {
+      if (checked.fields.token) return onTerminal({ code: "INVITE_INVALID" });
       setFields(checked.fields);
-      setError(checked.fields.token ? "INVITE_INVALID" : "VALIDATION");
+      setError("VALIDATION");
       return;
     }
     setFields({});
@@ -139,6 +211,8 @@ function AcceptForm({
         hint={t.invite.displayNameHint}
         required
         maxLength={40}
+        autoComplete="nickname"
+        enterKeyHint="next"
         value={displayName}
         onChange={(e) => setDisplayName(e.target.value)}
         error={fields.displayName ? t.fields.displayName : null}
@@ -153,24 +227,12 @@ function AcceptForm({
         onChange={(e) => setWishlist(e.target.value)}
         error={fields.wishlist ? t.fields.wishlist : null}
       />
-      <button type="submit" className="btn btn-primary w-full sm:w-auto" disabled={submitting}>
-        {submitting ? t.invite.submitting : reissue ? t.invite.submitReissue : t.invite.submit}
-      </button>
-      <LiveStatus tone="error">
-        {error ? (
-          <>
-            {errorText(error)}
-            {error === "ALREADY_IN_CIRCLE" ? (
-              <>
-                {" "}
-                <Link href={paths.home(locale)} className="link font-semibold">
-                  {t.invite.goCircles}
-                </Link>
-              </>
-            ) : null}
-          </>
-        ) : null}
-      </LiveStatus>
+      <div className="action-bar">
+        <button type="submit" className="btn btn-primary w-full sm:w-auto" disabled={submitting}>
+          {submitting ? t.invite.submitting : restore ? t.invite.submitRestore : t.invite.submit}
+        </button>
+        <LiveStatus tone="error">{error ? errorText(error) : null}</LiveStatus>
+      </div>
     </form>
   );
 }
@@ -190,15 +252,9 @@ function InlineAuth() {
   return (
     <div className="section">
       <p className="mb-4">{t.invite.authPrompt}</p>
-      <div role="group" aria-label={t.invite.authPrompt} className="mb-6 grid grid-cols-2 gap-1 rounded-lg border border-line bg-surface p-1">
+      <div role="group" aria-label={t.invite.authPrompt} className="segmented mb-6 grid grid-cols-2">
         {(["signUp", "signIn"] as const).map((m) => (
-          <button
-            key={m}
-            type="button"
-            aria-pressed={mode === m}
-            onClick={() => setMode(m)}
-            className={`min-h-10 rounded-md px-2 text-sm font-semibold ${mode === m ? "bg-pine text-pine-ink" : "text-ink-soft hover:text-ink"}`}
-          >
+          <button key={m} type="button" aria-pressed={mode === m} onClick={() => setMode(m)}>
             {m === "signUp" ? t.invite.tabSignUp : t.invite.tabSignIn}
           </button>
         ))}
@@ -215,6 +271,7 @@ export function InviteScreen() {
   const token = rawToken && tokenSchema.safeParse(rawToken).success ? rawToken : null;
   const preview = usePreview(token);
   const [terminal, setTerminal] = useState<ApiError | null>(null);
+  const circleName = preview.state.status === "ready" ? preview.state.preview.circleName : null;
 
   if (rawToken === undefined) {
     return (
@@ -224,30 +281,37 @@ export function InviteScreen() {
     );
   }
 
-  const home = (
-    <Link href={paths.home(locale)} className="btn btn-secondary btn-sm">
-      {t.notFound.home}
-    </Link>
-  );
-
   if (!rawToken || !token) {
     return (
       <div className="page">
-        <h1 className="page-title">{t.invite.title}</h1>
-        <ErrorPanel message={rawToken ? t.errors.INVITE_INVALID : t.invite.missing}>{home}</ErrorPanel>
+        {rawToken ? (
+          <Failure error={{ code: "INVITE_INVALID" }} circleName={null} onRetry={preview.reload} />
+        ) : (
+          <>
+            <h1 className="page-title">{t.invite.title}</h1>
+            <ErrorPanel message={t.invite.missing}>
+              <Link href={paths.home(locale)} className="btn btn-secondary btn-sm">
+                {t.notFound.home}
+              </Link>
+            </ErrorPanel>
+          </>
+        )}
       </div>
     );
   }
 
   const failure = terminal ?? (preview.state.status === "error" ? preview.state.error : null);
   if (failure) {
-    const isTerminal = TERMINAL.includes(failure.code);
     return (
       <div className="page">
-        <h1 className="page-title">{t.invite.title}</h1>
-        <ErrorPanel message={errorText(failure.code)} onRetry={isTerminal ? undefined : preview.reload}>
-          {home}
-        </ErrorPanel>
+        <Failure
+          error={failure}
+          circleName={circleName}
+          onRetry={() => {
+            setTerminal(null);
+            preview.reload();
+          }}
+        />
       </div>
     );
   }
@@ -260,18 +324,49 @@ export function InviteScreen() {
     );
   }
 
+  const data = preview.state.preview;
+  // A join link to a drawn circle, or a paused one, can't be used: say so before asking anyone
+  // to sign in. A paused link may reopen, so it offers a retry.
+  const closed = data.kind !== "JOIN" ? null : data.state === "DRAWN" ? "drawn" : data.joiningPaused ? "paused" : null;
+  if (closed) {
+    return (
+      <div className="page">
+        <PreviewCard preview={data} />
+        <div role="alert" className="notice notice-error mt-6">
+          <p className="font-semibold">{closed === "drawn" ? t.invite.drawnTitle : t.invite.pausedTitle}</p>
+          <p className="mt-1">{closed === "drawn" ? t.invite.drawnText : t.invite.pausedText}</p>
+          <div className="mt-3 flex flex-wrap gap-3">
+            {closed === "paused" ? (
+              <button type="button" className="btn btn-secondary btn-sm" onClick={preview.reload}>
+                {t.common.retry}
+              </button>
+            ) : null}
+            {session.status === "signedIn" ? (
+              // Someone already in the circle may be re-opening the link: offer their circle.
+              <OpenExistingCircle circleName={data.circleName} />
+            ) : (
+              <Link href={paths.home(locale)} className="btn btn-secondary btn-sm">
+                {t.notFound.home}
+              </Link>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="page">
-      <PreviewCard preview={preview.state.preview} />
+      <PreviewCard preview={data} />
       {session.status === "signedIn" ? (
         <>
           <p className="muted mt-6">
             {fmt(t.invite.signedInAs, { nickname: session.account.nickname })}{" "}
-            <button type="button" className="link" onClick={() => void session.signOut()}>
+            <button type="button" className="link link-action" onClick={() => void session.signOut()}>
               {t.invite.notYou}
             </button>
           </p>
-          <AcceptForm key={session.account.id} token={token} preview={preview.state.preview} account={session.account} onTerminal={setTerminal} />
+          <AcceptForm key={session.account.id} token={token} preview={data} account={session.account} onTerminal={setTerminal} />
         </>
       ) : session.status === "error" ? (
         <ErrorPanel message={errorText(session.code)} onRetry={session.refresh} />

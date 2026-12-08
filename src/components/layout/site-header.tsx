@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { LOCALES, type Locale } from "@/contracts/santa";
 import { api } from "@/components/api/client";
 import { paths, writeLocaleCookie } from "@/components/lib/links";
@@ -26,48 +26,132 @@ export function CircleMark({ className }: { className?: string }) {
   );
 }
 
-function LanguageSwitcher() {
+/**
+ * A button that opens a small panel below it. Closes on Escape (focus returns to the button),
+ * on a tap outside, and when focus leaves the menu.
+ */
+function HeaderMenu({
+  label,
+  trigger,
+  children,
+}: {
+  label: string;
+  trigger: ReactNode;
+  children: (close: () => void) => ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const panelId = useId();
+  const close = useCallback(() => setOpen(false), []);
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointer = (e: PointerEvent) => {
+      if (!rootRef.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setOpen(false);
+        buttonRef.current?.focus();
+      }
+    };
+    document.addEventListener("pointerdown", onPointer);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onPointer);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  return (
+    <div
+      ref={rootRef}
+      className="relative"
+      onBlur={(e) => {
+        if (open && e.relatedTarget && !e.currentTarget.contains(e.relatedTarget as Node)) setOpen(false);
+      }}
+    >
+      <button
+        ref={buttonRef}
+        type="button"
+        aria-label={label}
+        aria-expanded={open}
+        aria-controls={panelId}
+        onClick={() => setOpen((v) => !v)}
+        className="header-button"
+      >
+        {trigger}
+      </button>
+      <div id={panelId} hidden={!open} className="header-panel">
+        {children(close)}
+      </div>
+    </div>
+  );
+}
+
+function Chevron() {
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden="true" className="size-3.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+      <path d="m4 6 4 4 4-4" />
+    </svg>
+  );
+}
+
+function LanguageMenu() {
   const { locale, t } = useI18n();
   const session = useSession();
   const router = useRouter();
   const [pending, setPending] = useState<Locale | null>(null);
 
-  async function choose(next: Locale) {
-    if (next === locale || pending) return;
+  async function choose(next: Locale, close: () => void) {
+    if (next === locale) return close();
+    if (pending) return;
     setPending(next);
     if (session.status === "signedIn") {
       const res = await api("updateMe", { body: { locale: next } });
       if (res.ok) session.signedIn(res.data);
     }
     writeLocaleCookie(next);
+    close();
     router.push(`${switchLocaleInPath(window.location.pathname, next)}${window.location.search}`);
     setPending(null);
   }
 
   return (
-    <div role="group" aria-label={t.header.language} className="flex rounded-lg border border-line bg-surface p-0.5">
-      {LOCALES.map((l) => (
-        <button
-          key={l}
-          type="button"
-          lang={l}
-          aria-pressed={l === locale}
-          aria-label={`${l.toUpperCase()} — ${t.languages[l]}`}
-          title={t.languages[l]}
-          disabled={pending !== null}
-          onClick={() => void choose(l)}
-          className={`min-h-9 min-w-10 rounded-md px-2 text-sm font-semibold uppercase tracking-wide ${
-            l === locale ? "bg-pine text-pine-ink" : "text-ink-soft hover:text-ink"
-          }`}
-        >
-          {l}
-        </button>
-      ))}
-    </div>
+    <HeaderMenu
+      label={`${t.header.language}: ${t.languages[locale]}`}
+      trigger={
+        <>
+          <span className="text-sm font-semibold uppercase tracking-wide">{locale}</span>
+          <Chevron />
+        </>
+      }
+    >
+      {(close) => (
+        <div role="group" aria-label={t.header.language} className="flex flex-col">
+          {LOCALES.map((l) => (
+            <button
+              key={l}
+              type="button"
+              lang={l}
+              aria-pressed={l === locale}
+              aria-label={`${l.toUpperCase()} — ${t.languages[l]}`}
+              disabled={pending !== null}
+              onClick={() => void choose(l, close)}
+              className="menu-item"
+            >
+              <span className="menu-code">{l}</span>
+              <span>{t.languages[l]}</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </HeaderMenu>
   );
 }
 
-export function SiteHeader() {
+function AccountMenu({ nickname }: { nickname: string }) {
   const { locale, t, fmt } = useI18n();
   const session = useSession();
   const router = useRouter();
@@ -81,25 +165,40 @@ export function SiteHeader() {
   }
 
   return (
-    <header className="border-b border-line bg-surface">
-      <div className="mx-auto flex max-w-2xl flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3">
-        <Link href={paths.home(locale)} aria-label={t.header.home} className="flex items-center gap-2 rounded-md">
-          <CircleMark className="size-8" />
-          <span className="font-display text-xl font-semibold tracking-tight">{t.common.appName}</span>
+    <HeaderMenu
+      label={t.header.account}
+      trigger={
+        <span aria-hidden="true" className="font-display grid size-8 place-items-center rounded-full bg-pine text-base font-semibold text-pine-ink">
+          {nickname.slice(0, 1).toUpperCase()}
+        </span>
+      }
+    >
+      {() => (
+        <div className="p-2">
+          <p className="break-words px-2 pb-2 pt-1 text-sm text-ink-soft">{fmt(t.header.signedInAs, { nickname })}</p>
+          <button type="button" className="btn btn-secondary w-full" onClick={() => void signOut()} disabled={signingOut}>
+            {signingOut ? t.header.signingOut : t.header.signOut}
+          </button>
+        </div>
+      )}
+    </HeaderMenu>
+  );
+}
+
+export function SiteHeader() {
+  const { locale, t } = useI18n();
+  const session = useSession();
+
+  return (
+    <header className="site-header">
+      <div className="mx-auto flex max-w-2xl items-center justify-between gap-2 px-4 py-1.5">
+        <Link href={paths.home(locale)} aria-label={t.header.home} className="flex min-h-11 min-w-0 items-center gap-2 rounded-md">
+          <CircleMark className="size-8 shrink-0" />
+          <span className="font-display truncate text-xl font-semibold tracking-tight">{t.common.appName}</span>
         </Link>
-        <div className="flex flex-wrap items-center gap-2">
-          {session.status === "signedIn" ? (
-            <>
-              <span className="sr-only">{fmt(t.header.signedInAs, { nickname: session.account.nickname })}</span>
-              <span aria-hidden="true" className="hidden max-w-[10rem] truncate text-sm text-ink-soft sm:inline">
-                {session.account.nickname}
-              </span>
-              <button type="button" className="btn btn-quiet btn-sm" onClick={() => void signOut()} disabled={signingOut}>
-                {signingOut ? t.header.signingOut : t.header.signOut}
-              </button>
-            </>
-          ) : null}
-          <LanguageSwitcher />
+        <div className="flex shrink-0 items-center gap-1">
+          <LanguageMenu />
+          {session.status === "signedIn" ? <AccountMenu nickname={session.account.nickname} /> : null}
         </div>
       </div>
     </header>

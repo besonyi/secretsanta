@@ -1,5 +1,8 @@
 import { invitePath, LOCALE_COOKIE, type Locale } from "@/contracts/santa";
 
+/** Fragment id of the join-link card on the manage screen. */
+export const SHARE_ANCHOR = "join-link";
+
 /** App paths for a locale. Keep every in-app href going through here. */
 export const paths = {
   home: (l: Locale) => `/${l}`,
@@ -8,6 +11,8 @@ export const paths = {
   newCircle: (l: Locale) => `/${l}/circles/new`,
   circle: (l: Locale, circleId: string) => `/${l}/circles/${encodeURIComponent(circleId)}`,
   manage: (l: Locale, circleId: string) => `/${l}/circles/${encodeURIComponent(circleId)}/manage`,
+  /** The manage screen with the join-link card in focus: where a freshly created circle lands. */
+  manageShare: (l: Locale, circleId: string) => `/${l}/circles/${encodeURIComponent(circleId)}/manage#${SHARE_ANCHOR}`,
 };
 
 const PLACEHOLDER_ORIGIN = "http://santa.invalid";
@@ -32,7 +37,7 @@ export function safeNext(raw: string | null | undefined, fallback: string): stri
   return `${url.pathname}${url.search}`;
 }
 
-/** The invite link shown once to the organizer. The token lives in the fragment only. */
+/** A join or restore link (`/{locale}/invite#token`). The token lives in the fragment only. */
 export function buildInviteLink(origin: string, locale: Locale, token: string): string {
   return `${origin}${invitePath(locale)}#${token}`;
 }
