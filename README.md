@@ -2,11 +2,14 @@
 
 A private Secret Santa for a group of friends. Someone signs up with a nickname and password and
 creates a **circle**. They become its **organizer** and also take part in the draw. They set an
-optional gift budget, create personal **invite** links and send them by hand, add **exclusions**
-("these two don't give to each other"), and run the **draw**. Each participant then sees only
-the person they give to and that person's wishlist. The organizer sees who has joined and whether
-the draw has run, but never the assignments or anyone's wishlist, not even their own recipient
-outside their participant page.
+optional gift budget and post the circle's one **join link** in their group chat. Anyone with
+an account who opens it can join until the draw (the organizer can pause the link, replace it,
+or remove someone who shouldn't be there). They add **exclusions** ("these two don't give to
+each other") and run the **draw**. Each participant then sees only the person they give to and
+that person's wishlist. The organizer sees who has joined and whether the draw has run, but never
+the assignments or anyone's wishlist, not even their own recipient outside their participant
+page. A participant who loses access to their account gets a personal, single-use **restore
+link** from the organizer (see [ADR 0003](docs/adr/0003-shared-join-link.md)).
 
 The interface is in Russian, Romanian and English (`ru`, `ro`, `en`) and is built for phones
 (360 px wide and up).
@@ -72,6 +75,24 @@ E2E options: `E2E_WORKERS` (default 2) and `E2E_REUSE_SERVER=1` to reuse a serve
 started on port 3100. If you do, start it with `APP_ORIGIN=http://localhost:3100` and
 `DATABASE_URL=$E2E_DATABASE_URL`. The suite works within the app's in-memory rate limits by
 giving each simulated person its own `X-Forwarded-For` address.
+
+What the e2e suite covers (`tests/e2e/`, each spec in both the desktop and phone projects
+unless noted):
+
+| Spec | Scenario |
+| --- | --- |
+| `happy-path` | Organizer signs up, creates a circle and takes the join link from the manage screen; three people open the same link, sign up inline and join (the token leaves the address bar and never appears in a request URL); exclusion, draw, everyone sees one valid recipient on a phone; no wishlists or assignments reach the organizer, and the participant API never carries the join token. |
+| `join-link` | Invalid links; pause (notice before sign-in, joining refused) and resume; replacing the link (old one invalid, new one works); the drawn state; a member opening the link again ("already in", with a link to the circle). |
+| `removal` | Removing a participant before the draw, with the confirm step; they lose the circle and their exclusions; the organizer can't remove themselves. |
+| `restore-access` | A restore link after the draw moves the place (and recipient) to a new account; the old account loses the circle; the link works once. |
+| `draw` | Fewer than three participants blocks the draw; a repeat draw reports "already happened". |
+| `locales` | A short flow in ru, ro and en through the header's language menu; the menu keeps the path and saves the choice. |
+| `phone` (phone only) | Landing, sign-up, create, manage, invite and participant screens at 360 px: no horizontal scroll, tap targets at least 44×44, inputs at 16 px or more, a one-row signed-in header, the sticky bottom bar clear of the focused last field. |
+| `pwa` | Manifest, icons, theme colour; page titles name the app once. |
+| `accessibility` | Visible focus ring on keyboard focus. |
+
+Tests read the join link from the manage screen's read-only "Circle link" field, not from the
+clipboard (headless Chromium has no `navigator.share`, so Share falls back to copying).
 
 ## Deploying to Render
 
@@ -148,9 +169,10 @@ Run them as a controlled step **before** deploying code that needs them:
 - [ ] Sign-up sets the session cookie: in dev tools the cookie is `__Host-santa_session` and is `Secure` and `HttpOnly`.
 - [ ] A **private test circle end to end**, using throwaway accounts in separate browser profiles (one on a phone):
   - create the circle;
-  - create 2 invites and open them;
+  - copy the circle's join link and open it from 2 other accounts;
   - check the address bar loses the `#…` token;
-  - accept with wishlists;
+  - join with wishlists;
+  - pause the link, check the invite page says so, then resume it;
   - add an exclusion and run the draw;
   - check each account sees exactly one recipient;
   - check the manage screen shows no wishlists or pairs.
@@ -189,13 +211,21 @@ rollbacks. It isn't backed up: dump it with
 
 ## Security notes
 
-- Passwords are hashed with argon2id. Session and invite tokens are 32 random bytes, and only
-  their hashes are stored. Sessions last 90 days (extended on use), are revoked on sign-out and
-  live in an `HttpOnly`, `SameSite=Lax` cookie: `__Host-` and `Secure` in production.
-- Invite links carry the token in the **URL fragment** (`/en/invite#<token>`), which browsers
-  never send to the server. Proxy and platform logs therefore never see it. The page sends the
-  token in a POST body and removes it from the address bar right away. Invites expire after 14
-  days, work once, and can be revoked or replaced.
+- Passwords are hashed with argon2id. Session, join-link and restore-link tokens are 32 random
+  bytes. Session and restore-link tokens are stored only as hashes; a circle's join-link token is
+  stored as is, so the organizer can copy or share it again at any time. Sessions last 90 days
+  (extended on use), are revoked on sign-out and live in an `HttpOnly`, `SameSite=Lax` cookie:
+  `__Host-` and `Secure` in production.
+- Join and restore links carry the token in the **URL fragment** (`/en/invite#<token>`), which
+  browsers never send to the server. Proxy and platform logs therefore never see it. The page
+  sends the token in a POST body and removes it from the address bar right away.
+- The **join link** can reach strangers if it leaks from the group chat. It works only while the
+  circle is open and the link is active. The organizer can pause it, replace it (the old link
+  stops working at once) and remove anyone before the draw. A removed person can rejoin while
+  the link stays the same, so replace it if they shouldn't.
+- A **restore link** is personal: it works once, expires after 14 days, and is superseded by a
+  newer restore link for the same place. Accepting it moves the place, with wishlist and
+  recipient, to the accepting account.
 - Every mutating API request must carry an `Origin` equal to `APP_ORIGIN`. API responses are
   `Cache-Control: no-store` and `Referrer-Policy: no-referrer`, and pages set
   `<meta name="referrer" content="no-referrer">`.
@@ -211,11 +241,13 @@ rollbacks. It isn't backed up: dump it with
   (`TRUSTED_PROXY_HOPS`, default 1), so a client can't dodge them by adding entries in front.
   Render doesn't document how many proxies append to the header: after deploying, check that
   two people on different networks don't share a limit, and raise `TRUSTED_PROXY_HOPS` if they do.
-- **No email.** Nobody gets notified, and invite links are copied and sent by hand.
+- **No email.** Nobody gets notified: the organizer shares the join link (and any restore link)
+  themselves.
 - **No password reset.** A participant who forgets their password asks the organizer to
-  **Restore access**. That creates a new link which moves their place, with wishlist and
+  **Restore access**. That creates a restore link which moves their place, with wishlist and
   recipient, to a new account. The old account loses the circle.
-- **An organizer who forgets their password has no way back.** Nobody can reissue the
+- **An organizer who forgets their password has no way back.** Nobody can restore the
   organizer's own place, and there is no admin. The circle stays usable for everyone else.
   Running a new draw means creating a new circle.
-- Out of scope for the MVP: account deletion, removing a participant who has joined, and redrawing.
+- **Nobody leaves after the draw.** Participants can be removed only while the circle is open.
+- Out of scope for the MVP: account deletion and redrawing.

@@ -1,11 +1,11 @@
 import { MIN_JOINED_TO_DRAW } from "@/contracts/santa";
-import { expect, fmt, setupCircleViaApi, t, test, type User } from "./helpers";
+import { expect, fmt, joinViaApi, setupCircleViaApi, t, test, type User } from "./helpers";
 
 const en = t("en");
 
-const trio = [
-  { label: "Ana", displayName: "Ana", wishlist: "Ana wants tea" },
-  { label: "Boris", displayName: "Boris", wishlist: "Boris wants honey" },
+const duo = [
+  { displayName: "Ana", wishlist: "Ana wants tea" },
+  { displayName: "Boris", wishlist: "Boris wants honey" },
 ];
 
 async function assignmentsOf(circleId: string, users: User[]) {
@@ -19,7 +19,7 @@ async function assignmentsOf(circleId: string, users: User[]) {
 }
 
 test("a repeat draw says it already happened and leaves the assignments unchanged", async ({ newUser }) => {
-  const { circleId, organizer, people } = await setupCircleViaApi(newUser, trio);
+  const { circleId, organizer, people } = await setupCircleViaApi(newUser, duo);
   const everyone = [organizer, ...people];
 
   // Two manage tabs are open; the draw runs from the first one.
@@ -49,29 +49,25 @@ test("a repeat draw says it already happened and leaves the assignments unchange
   expect(await assignmentsOf(circleId, everyone)).toEqual(before);
 });
 
-test("draw blockers: pending invites and fewer than three joined", async ({ newUser }) => {
-  const { circleId, organizer } = await setupCircleViaApi(newUser, []);
-  await organizer.api.issueInvite(circleId, "Pending Pat");
+test("draw blocker: fewer than three participants", async ({ newUser }) => {
+  const { circleId, organizer, joinToken } = await setupCircleViaApi(newUser, []);
   const { page } = organizer;
   const manage = `/en/circles/${circleId}/manage`;
+  const blocker = (n: number) => page.getByText(fmt(en.manage.blockerNotEnough, { min: MIN_JOINED_TO_DRAW, n }));
 
-  // 1 joined + 1 invited: both blockers, no draw button.
+  // Just the organizer.
   await page.goto(manage);
+  await expect(page.getByText(en.manage.participantsEmpty)).toBeVisible();
   await expect(page.getByText(en.manage.blockersTitle)).toBeVisible();
-  await expect(page.getByText(fmt(en.manage.blockerNotEnough, { min: MIN_JOINED_TO_DRAW, n: 1 }))).toBeVisible();
-  await expect(page.getByText(fmt(en.manage.blockerPending, { names: "Pending Pat" }))).toBeVisible();
+  await expect(blocker(1)).toBeVisible();
   await expect(page.getByRole("button", { name: en.manage.drawStart })).toHaveCount(0);
-  const res = await organizer.api.draw(circleId);
-  expect(res.ok).toBe(false);
-  if (!res.ok) expect(["NOT_ENOUGH_PARTICIPANTS", "PENDING_INVITES"]).toContain(res.error.code);
+  expect(await organizer.api.draw(circleId)).toEqual({ ok: false, error: { code: "NOT_ENOUGH_PARTICIPANTS" } });
 
-  // Revoke the pending invite through the UI: only "not enough" remains.
-  const row = page.getByRole("group", { name: fmt(en.manage.actionsFor, { name: "Pending Pat" }) });
-  await row.getByRole("button", { name: en.manage.revoke, exact: true }).click();
-  await page.getByRole("button", { name: en.manage.revokeYes, exact: true }).click();
-  await expect(page.getByText(en.manage.revoked)).toBeVisible();
-  await expect(page.getByText(fmt(en.manage.blockerNotEnough, { min: MIN_JOINED_TO_DRAW, n: 1 }))).toBeVisible();
-  await expect(page.getByText(/Still to reply/)).toHaveCount(0);
+  // Two people: still blocked.
+  await joinViaApi(newUser, joinToken, circleId, duo[0]);
+  await page.reload();
+  await expect(blocker(2)).toBeVisible();
+  await expect(page.getByRole("button", { name: en.manage.drawStart })).toHaveCount(0);
   expect(await organizer.api.draw(circleId)).toEqual({ ok: false, error: { code: "NOT_ENOUGH_PARTICIPANTS" } });
 
   // The circle is still open and nobody has an assignment.
@@ -80,15 +76,11 @@ test("draw blockers: pending invites and fewer than three joined", async ({ newU
   expect(view.draw).toEqual({ canDraw: false, blockers: ["NOT_ENOUGH_PARTICIPANTS"] });
   const mine = await organizer.api.participantView(circleId);
   expect(mine.ok && mine.data.assignment).toBeNull();
-});
 
-test("draw blocker: three joined but one invite still pending", async ({ newUser }) => {
-  const { circleId, organizer } = await setupCircleViaApi(newUser, trio);
-  await organizer.api.issueInvite(circleId, "Late Lena");
-  await organizer.page.goto(`/en/circles/${circleId}/manage`);
-  await expect(organizer.page.getByText(fmt(en.manage.blockerPending, { names: "Late Lena" }))).toBeVisible();
-  await expect(organizer.page.getByText(/You need at least/)).toHaveCount(0);
-  await expect(organizer.page.getByRole("button", { name: en.manage.drawStart })).toHaveCount(0);
-  expect(await organizer.api.draw(circleId)).toEqual({ ok: false, error: { code: "PENDING_INVITES" } });
-  expect((await organizer.api.organizerView(circleId)).circle.state).toBe("OPEN");
+  // A third person makes it ready; nothing pending ever blocks it.
+  await joinViaApi(newUser, joinToken, circleId, duo[1]);
+  await page.reload();
+  await expect(page.getByText(en.manage.drawReady)).toBeVisible();
+  await expect(page.getByText(en.manage.blockersTitle)).toHaveCount(0);
+  await expect(page.getByRole("button", { name: en.manage.drawStart, exact: true })).toBeVisible();
 });

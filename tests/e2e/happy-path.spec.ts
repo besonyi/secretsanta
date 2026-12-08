@@ -1,29 +1,35 @@
 import type { OrganizerView } from "@/contracts/santa";
 import {
+  ORIGIN,
   PHONE,
   addExclusionViaUi,
   createCircleViaUi,
   expect,
   fmt,
-  issueInviteViaUi,
+  joinCard,
   nickname,
   openInvite,
+  readJoinLink,
   readRecipient,
+  rowActions,
   signInViaUi,
   signUpAndAcceptInline,
   signUpViaUi,
   t,
   test,
+  tokenOf,
 } from "./helpers";
 
 const en = t("en");
 
-test("organizer and three friends: invites, exclusion, draw, results on the phone", async ({ newUser }) => {
+test("organizer and three friends: one shared link, exclusion, draw, results on the phone", async ({ newUser }) => {
   test.setTimeout(180_000);
 
-  // --- Organizer signs up and creates a circle with a budget -------------------------------
+  // --- Organizer signs up and creates a circle with a budget; lands on the join link -------
   const organizer = await newUser();
   const orgNick = nickname("olga");
+  const organizerUrls: string[] = [];
+  organizer.context.on("request", (r) => organizerUrls.push(r.url()));
   await signUpViaUi(organizer.page, "en", orgNick);
   const circleName = `Office party ${Date.now() % 100000}`;
   const org = { nick: orgNick, displayName: "Olga Organizer", wishlist: "Organizer: a hardcover notebook" };
@@ -34,51 +40,62 @@ test("organizer and three friends: invites, exclusion, draw, results on the phon
     wishlist: org.wishlist,
   });
   await expect(organizer.page.getByRole("heading", { level: 1, name: circleName })).toBeVisible();
+  // The card is focused for the organizer and holds the one link, with Share and Copy.
+  await expect(organizer.page.locator("#join-link-title")).toBeFocused();
+  const link = await readJoinLink(organizer.page, "en");
+  const token = tokenOf(link);
+  const card = joinCard(organizer.page, "en");
+  await card.getByRole("button", { name: en.share.copy, exact: true }).click();
+  await expect(card.getByText(en.share.copied, { exact: true })).toBeVisible();
+  // Headless Chromium has no navigator.share, so Share falls back to copying.
+  await card.getByRole("button", { name: en.share.share, exact: true }).click();
+  await expect(card.getByText(en.share.copied, { exact: true })).toBeVisible();
 
-  // --- Three invites, each link copied from the UI ------------------------------------------
+  // --- Three friends open THE SAME link in their own contexts, sign up inline and join -----
   const friends = [
-    { label: "Ana from work", displayName: "Ana Popescu", wishlist: "Ana: warm wool socks" },
-    { label: "Boris neighbour", displayName: "Boris Ivanov", wishlist: "Boris: a jar of acacia honey" },
-    { label: "Clara cousin", displayName: "Clara Moraru", wishlist: "Clara: a paperback mystery" },
+    { displayName: "Ana Popescu", wishlist: "Ana: warm wool socks" },
+    { displayName: "Boris Ivanov", wishlist: "Boris: a jar of acacia honey" },
+    { displayName: "Clara Moraru", wishlist: "Clara: a paperback mystery" },
   ];
-  const links: string[] = [];
-  for (const f of friends) links.push(await issueInviteViaUi(organizer.page, "en", f.label));
-  expect(new Set(links).size).toBe(3);
-  for (const f of friends) {
-    await expect(organizer.page.getByRole("group", { name: fmt(en.manage.actionsFor, { name: f.label }) })).toBeVisible();
-  }
-
-  // --- Each friend opens their link in their own context, signs up inline and accepts --------
   const people = [{ ...org, user: organizer }];
   for (const [i, f] of friends.entries()) {
     const user = await newUser();
-    await openInvite(user.page, links[i]);
+    const urls: string[] = [];
+    user.context.on("request", (r) => urls.push(r.url()));
+    await openInvite(user.page, link);
     await expect(user.page.getByRole("heading", { level: 1, name: fmt(en.invite.joinTitle, { name: circleName }) })).toBeVisible();
     await expect(user.page.getByText("≈ 300 MDL", { exact: true })).toBeVisible();
     await expect(user.page.getByText(org.displayName, { exact: true })).toBeVisible();
+    // "Already in: N" counts the organizer plus everyone who joined before.
+    await expect(user.page.locator("dt", { hasText: en.invite.members }).locator("xpath=following-sibling::dd[1]")).toHaveText(String(i + 1));
     const nick = nickname(f.displayName.split(" ")[0].toLowerCase());
     await signUpAndAcceptInline(user.page, "en", nick, f.displayName, f.wishlist);
     expect(user.page.url()).not.toContain("#");
     await expect(user.page.getByRole("heading", { name: en.participant.waitingTitle })).toBeVisible();
     // The token was only ever in the fragment and is now forgotten by the page.
     expect(await user.page.evaluate(() => sessionStorage.getItem("santa_invite_token"))).toBeNull();
+    expect(urls.length).toBeGreaterThan(0);
+    for (const u of urls) {
+      expect(u.startsWith(`${ORIGIN}/`), `${u} is first-party`).toBe(true);
+      expect(u, "no request URL carries the join token").not.toContain(token);
+    }
     people.push({ nick, displayName: f.displayName, wishlist: f.wishlist, user });
   }
 
-  // --- Organizer adds a mutual exclusion and runs the draw after confirming -----------------
+  // --- Organizer sees everyone, adds a mutual exclusion and runs the draw after confirming --
   await organizer.page.reload();
-  for (const f of friends) {
-    await expect(organizer.page.getByRole("group", { name: fmt(en.manage.actionsFor, { name: f.displayName }) })).toBeVisible();
-  }
+  for (const f of friends) await expect(rowActions(organizer.page, "en", f.displayName)).toBeVisible();
   const [ana, boris] = [friends[0].displayName, friends[1].displayName];
   await addExclusionViaUi(organizer.page, "en", ana, boris);
 
   await expect(organizer.page.getByText(en.manage.drawReady)).toBeVisible();
   await organizer.page.getByRole("button", { name: en.manage.drawStart, exact: true }).click();
   await expect(organizer.page.getByText(en.manage.drawConfirm)).toBeVisible();
-  const organizerViews: OrganizerView[] = [];
+  const organizerResponses: string[] = [];
   organizer.page.on("response", async (res) => {
-    if (res.url().endsWith(`/api/circles/${circleId}/organizer`)) organizerViews.push((await res.json()).data);
+    if (res.url().includes("/api/") && res.request().resourceType() === "fetch") {
+      organizerResponses.push(await res.text().catch(() => ""));
+    }
   });
   await organizer.page.getByRole("button", { name: en.manage.drawYes, exact: true }).click();
   await expect(organizer.page.getByText(en.manage.drawDone)).toBeVisible();
@@ -86,22 +103,31 @@ test("organizer and three friends: invites, exclusion, draw, results on the phon
   // --- The organizer's manage screen shows neither wishlists nor recipients -----------------
   await organizer.page.reload();
   await expect(organizer.page.getByText(en.manage.drawDone)).toBeVisible();
+  await expect(joinCard(organizer.page, "en").getByText(en.manage.joinClosed)).toBeVisible();
   const manageText = await organizer.page.locator("main").innerText();
   for (const p of people) expect(manageText).not.toContain(p.wishlist);
   expect(manageText).not.toContain(en.participant.revealTitle);
   await expect(organizer.page.getByRole("heading", { name: en.participant.recipientWishlist, exact: true })).toHaveCount(0);
   await expect(organizer.page.getByRole("region", { name: en.participant.revealTitle })).toHaveCount(0);
-  expect(organizerViews.length).toBeGreaterThan(0);
-  for (const view of organizerViews) {
-    const raw = JSON.stringify(view);
+  await expect.poll(() => organizerResponses.length).toBeGreaterThan(0);
+  for (const raw of organizerResponses) {
     for (const p of people) expect(raw).not.toContain(p.wishlist);
     expect(raw).not.toMatch(/assignment|recipientDisplayName|wishlist/i);
   }
+  const view: OrganizerView = await organizer.api.organizerView(circleId);
+  expect(JSON.stringify(view)).not.toMatch(/assignment|recipient(DisplayName|Wishlist)|wishlist/i);
+  expect(view.joinLink.token).toBe(token);
+  expect(organizerUrls.filter((u) => u.includes(token))).toEqual([]);
 
   // --- Everyone, the organizer included, opens their result on a phone ----------------------
   const names = people.map((p) => p.displayName);
   const seen = new Map<string, string>();
   for (const p of people) {
+    // The participant view never carries the join token, not even the organizer's.
+    const pv = await p.user.api.participantView(circleId);
+    expect(pv.ok).toBe(true);
+    expect(JSON.stringify(pv)).not.toContain(token);
+
     const phone = await newUser(PHONE);
     await signInViaUi(phone.page, "en", p.nick);
     const result = await readRecipient(phone.page, "en", circleId);
